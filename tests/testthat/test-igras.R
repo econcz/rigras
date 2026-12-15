@@ -3,7 +3,8 @@ check_table <- function(g, r, c, expected) {
   dc <- abs(colSums(g$x) - c)
   # No fixed cell in these examples exceeds its targets or free cells.
   cells <- abs(g$x)
-  gap <- max(dr / pmax(1, abs(r), apply(cells, 1, max)), dc / pmax(1, abs(c), apply(cells, 2, max)))
+  gap <- max(dr / pmax(1, abs(r), apply(cells, 1, max)),
+             dc / pmax(1, abs(c), apply(cells, 2, max)))
   expect_true(g$converged)
   expect_lte(gap, 1e-12)
   expect_lt(max(abs(g$x - expected)), 1e-10)
@@ -44,7 +45,8 @@ test_that("fixed cells, exact diagonal, zero and extreme targets", {
   expect_equal(as.vector(g$x)/1e200, c(.5,-2))
 })
 
-test_that("signed margins retain small cells and fixed offsets under cancellation", {
+test_that(paste("signed margins retain small cells and fixed offsets",
+                "under cancellation"), {
   for (L in c(2^55, 2^200)) {
     a <- rbind(c(L, 5, -L), c(-L, -5, L))
     b <- c(L, NA, -L, -L, NA, L)
@@ -108,7 +110,8 @@ test_that("shared zero margins and forced subnormals balance exactly", {
   expect_equal(gras(a, b, b, 1e-17, iterations=1)$iterations, 1)
   g <- gras(rbind(c(74954.5,74954.5,-599636), c(74954,74954,-599632)),
             c(0,0), c(299817,299817,-599634), iterations=1)
-  expect_identical(g$x, rbind(c(149909,149909,-299818), c(149908,149908,-299816)))
+  expect_identical(g$x, rbind(c(149909,149909,-299818),
+                              c(149908,149908,-299816)))
   t <- 2^-1074
   for (s in c(t,-t)) {
     g <- gras(rbind(c(4*sign(s),s), c(s,0)), c(2*s,s), c(2*s,s), iterations=1)
@@ -123,7 +126,8 @@ test_that("tolerance is relative to the free cells of a margin", {
   scales <- c(1, 2^21, 2^25, -2^21)
   runs <- lapply(scales, function(s) gras(s*a, c(0,8*s), c(2*s,6*s)))
   for (i in seq_along(scales)) {
-    expect_equal(runs[[i]]$x / scales[i], rbind(c(1,-1), c(1,7)), tolerance=1e-9)
+    expect_equal(runs[[i]]$x / scales[i], rbind(c(1,-1), c(1,7)),
+                 tolerance=1e-9)
     expect_lte(runs[[i]]$error, 1e-10)
     expect_equal(runs[[i]]$iterations, runs[[1]]$iterations)
   }
@@ -174,7 +178,8 @@ test_that("two missing cells, signed seed and update", {
   x <- rbind(c(4.4,-1,5.5), c(1,-5,-2.2))
   expect_lt(max(abs(f$x_seed - seed)), 1e-10)
   expect_gt(f$gras$seed_error, .1)
-  expect_equal(f$x_seed, rtmpinvi::tmpinvi(b_row=r,b_col=c,ival=v,r=1,alpha=1)$x)
+  expect_equal(f$x_seed,
+               rtmpinvi::tmpinvi(b_row=r,b_col=c,ival=v,r=1,alpha=1)$x)
   expect_equal(f$x, gras(f$x_seed, r, c, 1e-12)$x)
   expect_equal(f$data, ifelse(is.na(v), x, v))
   expect_s3_class(summary(f), "summary.igras")
@@ -193,7 +198,8 @@ test_that("only the final reduced fit is balanced", {
   log <- integer()
   post <- function(m, i) log <<- c(log, i)
   expect_warning(base <- rtmpinvi::tmpinvi(b_row=b, b_col=b, ival=v,
-                                           reduced=c(3,3), r=1, alpha=1), "unmet")
+                                           reduced=c(3,3), r=1, alpha=1),
+                 "unmet")
   expect_warning(f <- igras(b, b, v, reduced=c(3,3), r=1, alpha=1,
                             postestimation=post), "unmet")
   expect_equal(f$sweeps, base$sweeps)
@@ -242,7 +248,8 @@ test_that("imputation can be skipped", {
   expect_identical(f$x, g$x)
   expect_identical(f$data, g$x)
   expect_identical(f$x_seed, a)
-  expect_equal(unname(f$x), rbind(c(8, -.25, 6), c(.5, -5, -4)), tolerance=1e-10)
+  expect_equal(unname(f$x), rbind(c(8, -.25, 6), c(.5, -5, -4)),
+               tolerance=1e-10)
   expect_null(f$fit); expect_null(f$model); expect_null(f$converged)
   expect_output(print(f), "no imputation")
   expect_output(print(summary(f)), "no imputation")
@@ -253,9 +260,12 @@ test_that("imputation can be skipped", {
   expect_error(igras(r, c0, a, impute=FALSE, i=1), "accepts no solver")
   expect_error(igras(r, c0, a, impute=FALSE, j=1L), "accepts no solver")
   expect_error(igras(r, c0, a, impute=FALSE, update=TRUE), "accepts no solver")
-  expect_error(igras(r, c0, a, impute=FALSE, zero_diagonal=TRUE), "accepts no solver")
-  expect_error(igras(r, c0, a, impute=FALSE, preestimation=identity), "accepts no solver")
-  expect_error(igras(r, c0, a, impute=FALSE, postestimation=identity), "accepts no solver")
+  expect_error(igras(r, c0, a, impute=FALSE, zero_diagonal=TRUE),
+               "accepts no solver")
+  expect_error(igras(r, c0, a, impute=FALSE, preestimation=identity),
+               "accepts no solver")
+  expect_error(igras(r, c0, a, impute=FALSE, postestimation=identity),
+               "accepts no solver")
   a[1,2] <- NA
   expect_error(igras(r, c0, a, impute=FALSE), "must be complete")
   expect_error(igras(r, c0, impute=FALSE), "must be complete")
@@ -269,7 +279,8 @@ test_that("a missed small total gives a warning", {
                  "row 1 misses its target -0.01 by 0.0725.*size: 2")
   expect_identical(g$x, a)
   expect_equal(g$iterations, 0)
-  expect_warning(igras(c(-.01, .01), c(0, 0), a, impute=FALSE), "misses its target")
+  expect_warning(igras(c(-.01, .01), c(0, 0), a, impute=FALSE),
+                 "misses its target")
   expect_silent(g <- gras(a, c(-.01, .01), c(0, 0), 1e-12))
   expect_lt(g$row_error, 1e-6)
   expect_silent(gras(a, c(0, 0), c(0, 0)))

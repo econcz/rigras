@@ -2,7 +2,8 @@
 % Please edit documentation in R/gras.R
 \name{gras}
 \alias{gras}
-\title{Generalized RAS for a complete signed table}
+\title{Balance a complete signed table to row and column totals by generalized
+RAS (GRAS)}
 \usage{
 gras(
   seed,
@@ -15,67 +16,183 @@ gras(
 )
 }
 \arguments{
-\item{seed}{Complete finite numeric matrix. It is not modified.}
+\item{seed}{numeric matrix.
+The complete, finite seed table with \code{length(b_row)} rows and
+\code{length(b_col)} columns. It is not modified.}
 
-\item{b_row, b_col}{Finite row totals, then column totals, in table order.}
+\item{b_row, b_col}{numeric vectors.
+Finite row totals, then column totals, in table order. Their grand
+totals must agree within the tolerance.}
 
-\item{tolerance}{Maximum margin gap relative to its scale (see Details),
-strictly between 0 and 1.}
+\item{tolerance}{numeric scalar, default = \code{1e-10}.
+Largest accepted gap of a row or column relative to its scale (see
+\strong{Precision}), strictly between 0 and 1.}
 
-\item{iterations}{Positive integer limit on complete sweeps.}
+\item{iterations}{integer scalar, default = \code{1000L}.
+Positive limit on the number of complete sweeps (a row pass and a
+column pass).}
 
-\item{bounds}{A lower/upper pair, a list of pairs or a two-column matrix
-in row-major cell order. Use \code{NA} for an open side. Equal finite bounds
-fix a cell; other limits are checked after balancing, never clipped.}
+\item{bounds}{\code{NULL}, a pair \code{c(low, high)}, a list of pairs or
+a two-column matrix, default = \code{NULL}.
+One pair for all cells or one per cell in row-major order. Use
+\code{NA} (or \code{NULL} inside a list pair) for an open side. Equal
+finite bounds fix a cell; other limits are checked after balancing,
+never clipped.}
 
-\item{zero_diagonal}{\code{FALSE} or \code{"exact"} to fix the diagonal at zero.}
+\item{zero_diagonal}{\code{FALSE} or \code{"exact"}, default =
+\code{FALSE}.
+\code{"exact"} fixes the diagonal at zero (its bounds must admit zero).}
 }
 \value{
-A \code{gras} list with \code{x}, \code{converged}, completed \code{iterations},
-initial \code{seed_error} (for the supplied seed, before fixed values are
-installed) and final \code{error} (the maximum of the individually scaled
-gaps of both sets of margins), and the maximum final absolute gaps
-\code{row_error} and \code{col_error} in the units of the table.
+An object of class \code{"gras"}, a list with the elements
+\describe{
+\item{\code{x}}{The balanced table.}
+\item{\code{converged}}{\code{TRUE} (a failure is an error).}
+\item{\code{iterations}}{Number of completed sweeps (0 if the seed
+already met the totals).}
+\item{\code{seed_error}}{Largest scaled gap of the supplied seed,
+before fixed values are installed.}
+\item{\code{error}}{Largest scaled gap of the result: the maximum of
+the individually scaled gaps of the rows and columns.}
+\item{\code{row_error}, \code{col_error}}{Largest absolute gaps of the
+rows and columns, in the units of the table.}
+}
+Errors are signaled with \code{stop()} for invalid inputs, impossible
+signs, nonfinite arithmetic, a lost sign, final bound violations and
+exhausted sweeps (\code{"GRAS did not converge in ... sweeps at
+tolerance ..."}). A warning is given when an accepted row or column
+misses a nonzero target by at least its own size.
 }
 \description{
-Balance rows then columns, preserving signs and zeros of free cells. Fixed
-cells are removed from the controls and restored before every error check.
-Checks include sweep zero. No model is fitted. Impossible signs, inconsistent
-controls, nonfinite arithmetic, exhausted sweeps and final bound violations
-are errors. No partial table is returned.
+\code{gras()} rescales a complete seed table until its rows and columns
+add up to given totals. It implements the generalized RAS method of
+Temurshoev, Miller and Bouwmeester (2013): in every row and column, the
+positive cells are multiplied by a common factor and the negative cells
+are divided by it, so that signs and zeros of the seed are preserved.
+Rows are balanced first, then columns, and the two passes (one sweep)
+are repeated until every total is met within the tolerance. No model is
+fitted: \code{gras()} is the balancing stage of \code{\link{igras}()} and
+can be used on its own (pure GRAS).
 }
 \details{
-A row or column is accepted when its absolute gap is at most \code{tolerance}
-times its scale: the largest of 1, the absolute target and the largest
-absolute free cell of that row or column (fixed cells do not count). The
-tolerance is thus relative to the size of the cells, not of the total. A
-small net total of large cells can be missed completely or have the
-opposite sign, even when the seed is returned unchanged: with cells near
-1e6 and a target near 0, the gap can reach about 1e-4 at the default
-\code{1e-10} and about 1 at \code{1e-6}. A warning is given when a nonzero target
-is missed by at least its own size. Check \code{row_error} and \code{col_error}
-against the precision needed in your units.
-
-A looser tolerance such as \code{1e-6} needs fewer sweeps and suits tables in
-which such gaps are immaterial. Doubles hold 15 to 16 digits, so
-tolerances below about \code{1e-14} may be unattainable. Slowly converging,
-nearly decomposable tables may need a looser tolerance or more
-\code{iterations}. The comparison uses unrounded gaps and cutoffs; the
-reported diagnostics are rounded.
-
-An exactly balanced margin has multiplier one. A sole free nonzero cell
-receives the residual target directly; two opposite cells at zero net
-share one scaled geometric mean. Negative targets use the reciprocal
-multiplier so opposite margins round symmetrically. For subnormal cells
-or a stalled table, successive singletons may be resolved directly
-only if every sign and both sets of margins match exactly.
+\strong{In plain terms.} Think of the seed as a first draft of a table
+whose row and column totals are known. GRAS keeps the pattern of the
+draft (which cells are positive, negative or zero, and roughly how they
+compare within a row or column) and stretches or shrinks it until the
+totals fit:
+\enumerate{
+\item For each row, find one factor \eqn{z > 0} such that the positive
+cells times \eqn{z} plus the negative cells divided by \eqn{z} add
+up to the row total. With positive mass \eqn{p} and negative mass
+\eqn{n} (both taken as positive numbers) and target \eqn{t}, \eqn{z}
+solves \eqn{p z - n / z = t}.
+\item Do the same for each column of the row-balanced table.
+\item Repeat both passes (sweeps) until every row and column misses
+its total by at most the tolerance (see \strong{Precision}).
 }
+Three properties matter most in practice: a zero cell stays zero, a
+free cell never changes its sign, and a fixed cell (equal lower and
+upper bound) keeps its value. The result is the table closest to the
+seed, in the information sense of GRAS, that meets the totals.
+
+\strong{A worked example.} The seed \code{rbind(c(4, -1, 3), c(1, -5,
+-2))} with row totals \code{c(13.75, -8.5)} and column totals
+\code{c(8.5, -5.25, 2)}. Row 1 has \eqn{p = 7} and \eqn{n = 1}, so
+\eqn{7 z - 1 / z = 13.75} gives \eqn{z = 2.0345} and the cells 8.138,
+-0.4915 and 6.1035; row 2 gives \eqn{z = 0.7562}. The columns of this
+table add up to 8.8943, -7.1031 and 3.4589, so the column factors
+0.9557, 1.353 and 0.8422 follow, after which the rows (12.5542 and
+-7.3042) are off again. After 28 sweeps the table is \code{rbind(c(8,
+-0.25, 6), c(0.5, -5, -4))}: every positive cell is the seed times a row
+factor (4, 1) and a column factor (0.5, 1, 0.5), every negative cell the
+seed divided by them.
+
+\strong{Precision.} A row or column is accepted when its absolute gap is
+at most \code{tolerance} times its scale: the largest of 1, the absolute
+target and the largest absolute free cell of that row or column (fixed
+cells do not count). The tolerance is thus relative to the size of the
+cells, not of the total. A small net total of large cells can be missed
+completely or have the opposite sign, even when the seed is returned
+unchanged: with cells near 1e6 and a target near 0, the gap can reach
+about 1e-4 at the default \code{1e-10} and about 1 at \code{1e-6}. A
+warning is given when a nonzero target is missed by at least its own
+size. Check \code{row_error} and \code{col_error} against the precision
+needed in your units.
+
+A looser tolerance such as \code{1e-6} needs fewer sweeps and suits
+tables in which such gaps are immaterial. Doubles hold 15 to 16 digits,
+so tolerances below about \code{1e-14} may be unattainable. Slowly
+converging, nearly decomposable tables may need a looser tolerance or
+more \code{iterations}. The stopping test is applied to the seed (sweep
+zero) and after every completed sweep; it compares unrounded gaps with
+unrounded cutoffs, while the reported diagnostics are rounded.
+
+\strong{Fixed cells, zeros and bounds.} Fixed cells are removed from the
+totals and restored before every check. Equal finite bounds fix a cell;
+all other bounds are checked after balancing and never enforced by
+clipping. Impossible signs (e.g. a positive total of a row without a
+positive free cell), inconsistent grand totals, nonfinite arithmetic,
+exhausted sweeps and final bound violations are errors: no partial table
+is returned.
+
+\strong{Rounding safeguards.} An exactly balanced margin has multiplier
+one. A sole free nonzero cell receives the residual target directly; two
+opposite cells at zero net share one scaled geometric mean. Negative
+targets use the reciprocal multiplier, so that opposite margins round
+symmetrically. For subnormal cells or a stalled table, successive
+singletons may be resolved directly, but only if every sign and both
+sets of margins then match exactly.
+
+Version 1.0.2 of \pkg{rigras} implements the methodology of version
+1.0.2 of the Python package \pkg{pyigras}; the ports return the same
+tables up to rounding.
+}
+\section{Limitations}{
+
+\itemize{
+\item \strong{Totals, not accuracy.} Meeting the totals does not make
+the cells right: the result is only as good as the seed.
+\item \strong{Zeros stay zero.} A zero cell of the seed cannot become
+nonzero, and a row or column whose free cells cannot reach its total
+with the given signs is an error.
+\item \strong{Bounds are checked, not enforced.} Apart from fixed
+cells, a bound violated by the balanced table is an error.
+\item \strong{Relative tolerance.} Small totals of large cells are met
+only to the precision of those cells (see \strong{Precision}).
+\item \strong{Slow convergence.} Nearly decomposable tables converge
+slowly; raise \code{iterations} or loosen \code{tolerance}.
+\item \strong{Dense matrices.} The table is held as a dense matrix.
+}
+}
+
 \examples{
-g <- gras(rbind(c(4,-1,3), c(1,-5,-2)), c(13.75,-8.5),
-          c(8.5,-5.25,2), tolerance = 1e-12)
-g$x
+# The worked example of Details: a 2 x 3 signed seed
+seed  <- rbind(c(4, -1, 3), c(1, -5, -2))
+b_row <- c(13.75, -8.5)                  # row totals
+b_col <- c(8.5, -5.25, 2)                # column totals
+
+g <- gras(seed, b_row, b_col)
+g                                        # diagnostics and table
+rowSums(g$x)
+colSums(g$x)
+
+# Positive cells times, negative cells divided by r_i * s_j
+k <- outer(c(4, 1), c(0.5, 1, 0.5))
+all.equal(g$x, ifelse(seed > 0, seed * k, seed / k))
+
+# A fixed cell (x[1, 3] = 3) and an exact zero diagonal
+seed  <- rbind(c(1, 2, 3), c(4, 1, 1), c(2, 5, 1))
+fixed <- rep(list(c(NA, NA)), 9)
+fixed[[3]] <- c(3, 3)                    # row-major position 3
+round(gras(seed, c(7, 6, 9), c(8, 9, 5), bounds = fixed)$x, 4)
+round(gras(seed, c(7, 6, 9), c(8, 9, 5), zero_diagonal = "exact")$x, 4)
 }
 \references{
-Temurshoev, Miller and Bouwmeester (2013), A note on the
-GRAS method, \doi{10.1080/09535314.2012.746645}.
+Temurshoev, U., Miller, R. E., & Bouwmeester, M. C. (2013). A Note on the
+GRAS Method. \emph{Economic Systems Research}, \emph{25}(3), 361--367.
+\doi{10.1080/09535314.2012.746645}
+}
+\seealso{
+\code{\link{igras}} for the imputation of missing cells before
+balancing.
 }

@@ -2,7 +2,11 @@
 % Please edit documentation in R/igras.R
 \name{igras}
 \alias{igras}
-\title{Imputation-Initialized Generalized RAS}
+\alias{print.igras}
+\alias{summary.igras}
+\alias{print.summary.igras}
+\title{Impute missing cells with TMPinvi and balance the table by generalized
+RAS (iGRAS)}
 \usage{
 igras(
   b_row,
@@ -21,65 +25,200 @@ igras(
   gras_iterations = 1000L,
   impute = TRUE
 )
+
+\method{print}{igras}(x, ...)
+
+\method{summary}{igras}(object, i = NULL, ...)
+
+\method{print}{summary.igras}(x, ...)
 }
 \arguments{
-\item{b_row, b_col}{Finite row totals, then column totals, in table order.}
+\item{b_row, b_col}{numeric vectors.
+Row totals, then column totals, in table order. They are passed to
+both stages.}
 
-\item{ival}{Numeric matrix or data frame with \code{NA} for unknown cells.}
+\item{ival}{numeric matrix or data frame, default = \code{NULL}.
+The prior table, with \code{NA} for unknown cells. With
+\code{impute = FALSE} it is the seed and must be complete.}
 
-\item{...}{Named arguments for \code{tmpinvi}, including \code{alpha=1} for L2,
-\code{r}, \code{reduced=c(3,3)} and \code{sweep_limit}. Grouped margins, slack
-variables, \code{Z} and \code{symmetric=TRUE} are incompatible with balancing.}
+\item{...}{named arguments for \code{\link[rtmpinvi]{tmpinvi}()}, such
+as \code{alpha = 1} for an L2 fit, \code{r}, \code{reduced = c(3, 3)}
+or \code{sweep_limit}. Grouped margins, slack variables, \code{Z} and
+\code{symmetric = TRUE} are incompatible with balancing.}
 
-\item{i, j}{Group sizes. Both must be 1 (one control per margin).}
+\item{i, j}{integer scalars, default = \code{1L}.
+Group sizes of the margins. Both must be 1 (one total per row and
+column).}
 
-\item{ibounds}{Static or function-valued bounds overriding \code{bounds},
-evaluated on the processed prior after \code{preestimation}.}
+\item{ibounds}{\code{NULL}, bounds as in \code{bounds}, or a function,
+default = \code{NULL}.
+Bounds that override \code{bounds}. A function receives the processed
+prior (after \code{preestimation}) and returns the bounds.}
 
-\item{bounds}{A lower/upper pair, a list of pairs or a two-column matrix
-in row-major cell order. Use \code{NA} for an open side. Equal finite bounds
-fix a cell; other limits are checked after balancing, never clipped.}
+\item{bounds}{\code{NULL}, a pair \code{c(low, high)}, a list of pairs or
+a two-column matrix, default = \code{NULL}.
+One pair for all cells or one per cell in row-major order. Use
+\code{NA} (or \code{NULL} inside a list pair) for an open side. Equal
+finite bounds fix a cell; other limits are checked after balancing,
+never clipped.}
 
-\item{preestimation, postestimation}{TMPinvi hooks: the first may return a
-transformed prior. The second receives the seed model, or a model and
-one-based index per block of the final sweep.}
+\item{preestimation, postestimation}{functions or \code{NULL}, default =
+\code{NULL}.
+TMPinvi hooks. The first may return a transformed prior. The second
+receives the seed model, or a model and its one-based index for each
+block of the final sweep.}
 
-\item{update}{If true, retain observed prior entries in \code{data} only.
-This can disturb its margins. \code{x} always contains the balanced fit.}
+\item{update}{logical scalar, default = \code{FALSE}.
+If \code{TRUE}, the observed prior cells are restored in \code{data}
+only. This can disturb its totals; \code{x} always holds the balanced
+table.}
 
-\item{zero_diagonal}{\code{TRUE} adds a soft prior; \code{"exact"} fixes the
-diagonal at zero in both stages.}
+\item{zero_diagonal}{\code{FALSE}, \code{TRUE} or \code{"exact"},
+default = \code{FALSE}.
+\code{TRUE} adds a soft zero prior on the diagonal in the first stage;
+\code{"exact"} fixes the diagonal at zero in both stages.}
 
-\item{gras_tolerance, gras_iterations}{Relative margin tolerance and sweep
-limit for \code{\link[=gras]{gras()}}, separate from first-stage solver options. A small net
-total of large cells can be missed; see the precision notes of \code{\link[=gras]{gras()}}.}
+\item{gras_tolerance, gras_iterations}{numeric scalar, default =
+\code{1e-10}, and integer scalar, default = \code{1000L}.
+Relative tolerance and sweep limit of \code{\link{gras}()}, separate
+from the options of the first stage. A small net total of large cells
+can be missed; see \strong{Precision} in \code{\link{gras}}.}
 
-\item{impute}{If \code{FALSE}, skip \code{tmpinvi} and balance \code{ival} itself (pure
-GRAS). \code{ival} must then be complete, and its zeros are structural.
-Bounds and \code{zero_diagonal="exact"} still apply. \code{i}, \code{j}, solver options, hooks,
-\code{update} and the soft \code{zero_diagonal=TRUE} belong to the first stage and
-are errors. \code{fit} and the fields taken from it are \code{NULL}.}
+\item{impute}{logical scalar, default = \code{TRUE}.
+If \code{FALSE}, skip TMPinvi and balance \code{ival} itself (pure
+GRAS). \code{ival} must then be complete, and its zeros are
+structural. Bounds and \code{zero_diagonal = "exact"} still apply.
+\code{i}, \code{j}, solver options, hooks, \code{update} and the soft
+\code{zero_diagonal = TRUE} belong to the first stage and are errors.
+\code{fit} and the fields taken from it are \code{NULL}.}
+
+\item{object, x}{an \code{"igras"} (or \code{"summary.igras"}) object.}
 }
 \value{
-An \code{igras} object with \code{x_seed}, \code{x}, completed \code{data}, original
-\code{fit}, its \code{full}, \code{model}, \code{replaced}, \code{sweeps}, \code{converged}, \code{check}
-fields, and a separate \code{gras} result. The seed and balanced matrices
-inherit the processed prior's dimension names. Replaced cells are an error.
-\code{summary(fit, i=1)} reports the first block and whole-table balance.
+An object of class \code{"igras"}, a list with the elements
+\describe{
+\item{\code{call}}{The matched call.}
+\item{\code{x_seed}}{The seed: the TMPinvi fit, or the supplied table
+when \code{impute = FALSE}.}
+\item{\code{x}}{The balanced table.}
+\item{\code{data}}{The completed data: \code{x}, or \code{x} with the
+observed cells restored when \code{update = TRUE}.}
+\item{\code{fit}}{The unmodified TMPinvi result (\code{NULL} without
+imputation).}
+\item{\code{gras}}{The \code{"gras"} result of the balancing stage
+(see \code{\link{gras}}).}
+\item{\code{full}, \code{model}, \code{replaced}, \code{sweeps},
+\code{converged}, \code{check}}{Copies of the fields of \code{fit}
+(\code{NULL} without imputation).}
+}
+The seed and balanced tables inherit the dimension names of the
+processed prior. \code{summary(f, i = 1)} reports block \code{i} of the
+TMPinvi fit and the balancing; \code{print()} shows the balancing.
+Errors of the first stage are passed on; errors and warnings of the
+balancing are described in \code{\link{gras}}.
 }
 \description{
-Call \code{\link[rtmpinvi:tmpinvi]{rtmpinvi::tmpinvi()}} once and apply \code{\link[=gras]{gras()}} once to its whole
-fitted matrix, after the last block sweep for a reduced fit. Observed
-values are soft priors. Balanced margins do not establish cell accuracy.
+\code{igras()} completes a signed table with known row and column totals
+in two stages. First, \code{\link[rtmpinvi]{tmpinvi}()} is called once
+to estimate the missing cells (and to adjust the observed ones, which it
+treats as soft priors). Second, \code{\link{gras}()} is applied once to
+the whole fitted table, so that the totals hold within the tolerance
+while signs, zeros and fixed cells are kept. With \code{impute = FALSE}
+the first stage is skipped and a complete table is balanced directly
+(pure GRAS).
 }
+\details{
+\strong{In plain terms.} Suppose some cells of a table are unknown and
+others are rough guesses, while the row and column totals are known.
+\enumerate{
+\item \strong{Imputation.} TMPinvi solves for a table that comes close
+to the totals and to the observed cells at once. Its result, the
+seed \code{x_seed}, has every cell filled in, but its totals are in
+general met only approximately.
+\item \strong{Balancing.} GRAS then stretches or shrinks each row and
+column of the seed (positive cells multiplied, negative cells
+divided by a common factor), sweep after sweep, until every total
+holds within the tolerance. The result is \code{x}.
+\item \strong{Completed data.} With \code{update = TRUE}, \code{data}
+is \code{x} with the observed cells put back; its totals then no
+longer hold exactly. Otherwise \code{data} equals \code{x}.
+}
+Three properties matter most in practice: the balanced table \code{x}
+meets the totals; it keeps the signs and zeros of the seed and the
+values of fixed cells; and the observed cells are priors, not
+constraints, so they may move in both stages.
+
+\strong{A worked example.} In the table \code{rbind(c(2.59, -2.53,
+3.59), c(NA, -4.91, NA))} with row totals \code{c(8.9, -6.2)} and column
+totals \code{c(5.4, -6, 3.3)}, two cells are unknown. TMPinvi with
+\code{r = 1, alpha = 1} gives the seed \code{rbind(c(4, -1.21, 5),
+c(1.1, -5, -2))}, whose first row adds up to 7.79 instead of 8.9. GRAS
+balances it in 22 sweeps (at tolerance \code{1e-12}) to
+\code{rbind(c(4.4, -1, 5.5), c(1, -5, -2.2))}, which meets all totals.
+
+\strong{One fit, one balancing.} TMPinvi is called exactly once and its
+diagnostics and flags are kept unchanged in \code{fit}. For a reduced
+(block) fit, GRAS is applied once to the whole table after the last
+block sweep. A fit with replaced cells cannot be balanced and is an
+error.
+
+\strong{Restrictions.} Balancing needs one equality total per row and
+per column: grouped margins (\code{i} or \code{j} other than 1), slack
+variables (\code{S}), \code{Z} and \code{symmetric = TRUE} are
+rejected. Bounds apply to both stages; in GRAS, equal finite bounds fix
+a cell and other limits are checked, never clipped. \code{zero_diagonal
+= TRUE} adds a soft prior to the first stage only, while \code{"exact"}
+fixes the diagonal at zero in both. The precision of the balancing is
+set by \code{gras_tolerance}; see \strong{Precision} in
+\code{\link{gras}}.
+
+Version 1.0.2 of \pkg{rigras} implements the methodology of version
+1.0.2 of the Python package \pkg{pyigras}; the ports return the same
+tables up to rounding.
+}
+\section{Limitations}{
+
+\itemize{
+\item \strong{Totals, not accuracy.} Balanced totals do not establish
+that individual cells are right.
+\item \strong{Ungrouped equality totals.} One total per row and per
+column; no slack variables, \code{Z} or \code{symmetric}.
+\item \strong{Zeros stay zero.} A zero of the seed (including one
+produced by TMPinvi) cannot become nonzero in GRAS.
+\item \strong{Relative tolerance.} Small totals of large cells are met
+only to the precision of those cells.
+}
+}
+
 \examples{
-v <- rbind(c(2.59, -2.53, 3.59), c(NA, -4.91, NA))
-f <- igras(c(8.9, -6.2), c(5.4, -6, 3.3), v, r=1, alpha=1,
-           update=TRUE, gras_tolerance=1e-12)
-f$x_seed
-f$x
-f$data
+# A 2 x 3 table: two cells unknown (NA), the others observed
+v     <- rbind(c(2.59, -2.53, 3.59), c(NA, -4.91, NA))
+b_row <- c(8.9, -6.2)                    # row totals
+b_col <- c(5.4, -6, 3.3)                 # column totals
+
+f <- igras(b_row, b_col, v, r = 1, alpha = 1, update = TRUE,
+           gras_tolerance = 1e-12)
+round(f$x_seed, 4)                       # seed from TMPinvi
+round(f$x, 4)                            # balanced table
+round(f$data, 4)                         # observed cells restored
+rowSums(f$x)
+colSums(f$x)
+f                                        # balancing diagnostics
+
 # Pure GRAS of a complete table
-igras(c(13.75, -8.5), c(8.5, -5.25, 2), rbind(c(4, -1, 3), c(1, -5, -2)),
-      impute=FALSE)$x
+seed <- rbind(c(4, -1, 3), c(1, -5, -2))
+igras(c(13.75, -8.5), c(8.5, -5.25, 2), seed, impute = FALSE)$x
+}
+\references{
+Bolotov, I. (2025). CLSP: Linear Algebra Foundations of a Modular
+Two-Step Convex Optimization-Based Estimator for Ill-Posed Problems.
+\emph{Mathematics}, \emph{13}(21), 3476. \doi{10.3390/math13213476}
+
+Temurshoev, U., Miller, R. E., & Bouwmeester, M. C. (2013). A Note on the
+GRAS Method. \emph{Economic Systems Research}, \emph{25}(3), 361--367.
+\doi{10.1080/09535314.2012.746645}
+}
+\seealso{
+\code{\link{gras}} for the balancing stage alone,
+\code{\link[rtmpinvi]{tmpinvi}} for the imputation stage.
 }
