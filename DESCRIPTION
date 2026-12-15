@@ -1,0 +1,20 @@
+Package: rigras
+Type: Package
+Title: Imputation-Initialized Generalized RAS
+Version: 1.0.0
+Authors@R: person("Ilya", "Bolotov", email = "ilya.bolotov@vse.cz",
+    role = c("aut", "cre"), comment = c(ORCID = "0000-0003-1148-7144"))
+Description: Estimate a complete signed table from incomplete cell priors
+    with 'rtmpinvi', then enforce row and column totals using generalized
+    RAS (Temurshoev, Miller and Bouwmeester, 2013
+    <doi:10.1080/09535314.2012.746645>). Also balance complete tables directly.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Depends: R (>= 4.3)
+Imports: rtmpinvi (>= 3.1.0)
+Suggests: testthat (>= 3.1.7)
+Config/testthat/edition: 3
+URL: https://github.com/econcz/rigras
+BugReports: https://github.com/econcz/rigras/issues
+Roxygen: list(markdown = TRUE)
+Config/roxygen2/version: 8.1.0
