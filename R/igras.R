@@ -60,6 +60,13 @@
 #' 1.0.2 of the Python package \pkg{pyigras}; the ports return the same
 #' tables up to rounding.
 #'
+#' \strong{Applications.} Typical applications are the updating of input-output
+#' tables and social accounting matrices to new totals (pure GRAS with the
+#' base-year table as the seed), the completion of partially observed supply and
+#' use tables, regional tables and trade matrices, and the raking of contingency
+#' tables. For a nonnegative seed GRAS is classical RAS, i.e. iterative
+#' proportional fitting (Deming and Stephan, 1940).
+#'
 #' @inheritParams gras
 #'
 #' @param b_row,b_col numeric vectors.
