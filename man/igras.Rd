@@ -369,7 +369,7 @@ stated; (4) one total 50\% too high; (5) subtotals 3 times worse than stated;
    Method \tab (1) \tab (2) \tab (3) \tab (4) \tab (5) \tab (6) \tab (7) \cr
    iGRAS 2.0, huber \tab 8.63 \tab 9.96 \tab 11.18 \tab 10.97 \tab 10.00 \tab 10.50 \tab 8.45 \cr
    iGRAS 2.0, gls \tab 8.60< \tab 9.95< \tab 11.10< \tab 10.94< \tab 10.29 \tab 12.86 \tab 8.42< \cr
-   iGRAS 1.0 \tab 32.58 \tab 34.80 \tab 39.97 \tab 36.60 \tab 33.69 \tab 33.69 \tab 32.48 \cr
+   iGRAS 1.0 (CLSP-PI + pure GRAS) \tab 32.58 \tab 34.80 \tab 39.97 \tab 36.60 \tab 33.69 \tab 33.69 \tab 32.48 \cr
    GLS balancing \tab 9.37 \tab 11.82 \tab 11.72 \tab 12.35 \tab 11.23 \tab 13.13 \tab 8.65 \cr
    Entropy, 3 points \tab 9.90 \tab 13.34 \tab 18.88 \tab 15.41 \tab 17.06 \tab 23.73 \tab 9.67 \cr
    Entropy, learned \tab 9.22 \tab 11.77 \tab 11.61 \tab 12.27 \tab 11.13 \tab 13.02 \tab 8.43< \cr
@@ -381,9 +381,11 @@ stated; (4) one total 50\% too high; (5) subtotals 3 times worse than stated;
 
 
 \code{=} marks a tie with iGRAS 2.0, huber (within 2 Monte Carlo standard
-errors), \code{<} a method that is more accurate. iGRAS 1.0 is used in one
-call: it fills in the missing cells from the new totals. In a check with 640
-draws of case 1 its WAPE fell from 32.8 to 14.3 when the older table was
+errors), \code{<} a method that is more accurate. iGRAS 1.0 fills in the
+missing cells by convex least squares programming with prior information
+(CLSP-PI) and balances the completed table by pure GRAS. It is used in one
+call: the missing cells are filled in from the new totals. In a check with
+640 draws of case 1 its WAPE fell from 32.8 to 14.3 when the older table was
 first completed to its own totals. A new table is estimated from an older
 table with missing cells, three earlier tables, and totals and subtotals
 with errors; seed 62000000, December 26, 2026, rigras 2.0.0. Results on
