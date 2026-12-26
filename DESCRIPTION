@@ -8,6 +8,9 @@ Description: Estimate a complete signed table from incomplete cell priors
     with 'rtmpinvi', then enforce row and column totals using generalized
     RAS (Temurshoev, Miller and Bouwmeester, 2013
     <doi:10.1080/09535314.2012.746645>). Also balance complete tables directly.
+    Reconcile totals that are uncertain or disagree, combine the table with
+    uncertain subtotals, learn from earlier tables how much the cells change,
+    and return standard errors and intervals.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.3)

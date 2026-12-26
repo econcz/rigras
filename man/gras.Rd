@@ -157,8 +157,8 @@ symmetrically. For subnormal cells or a stalled table, successive
 singletons may be resolved directly, but only if every sign and both
 sets of margins then match exactly.
 
-Version 1.0.2 of \pkg{rigras} implements the methodology of version
-1.0.2 of the Python package \pkg{pyigras}; the ports return the same
+Version 2.0.0 of \pkg{rigras} implements the methodology of version
+2.0.0 of the Python package \pkg{pyigras}; the ports return the same
 tables up to rounding.
 }
 \section{Limitations}{

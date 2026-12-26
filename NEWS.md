@@ -1,3 +1,38 @@
+# rigras 2.0.0
+
+The totals may now be uncertain. `igras()` takes the standard errors of the row
+and column totals, known sums of some cells (subtotals) and earlier tables,
+reconciles them, and returns standard errors and intervals. Calls without the
+new arguments run the code of version 1.0 and return the same results.
+
+The preparation of version 2.0.0 — code, tests and documentation — was assisted
+by Claude (Anthropic), an AI assistant.
+
+## Added
+* `se_row`, `se_col`: standard errors of the new totals. Totals that contain
+  errors and disagree are reconciled before the table is balanced.
+* `b_sub`, `se_sub`, `sub`: subtotals, exact or with standard errors. With
+  `reports = "huber"` (default) a subtotal that is far from all other
+  information loses weight; `reports = "gls"` takes the stated standard errors
+  literally.
+* `history`: earlier complete tables. They show how much such tables change in
+  one step and give the standard errors of the results.
+* `a_row`, `a_col`: totals of the older table. Together with `history` they
+  complete its missing cells by weighted least squares.
+* `conflict = "rescale"`: exact totals that disagree are moved to their mean.
+  The default stops with an error, as before.
+* `level`: level of the intervals.
+* Results `se`, `lower`, `upper` and `reconcile`: standard errors and intervals
+  of the cells, the given and the estimated totals and subtotals, the final
+  weights of the subtotals, what was learned from the earlier tables, and
+  notes. `print()` and `summary()` show them.
+* README: a chapter on the method with all formulas, a worked example and a
+  Monte Carlo comparison with other methods.
+
+## Changed
+* With the new arguments, bounds are imposed on the final table. Without them
+  they are checked after balancing, as before.
+
 # rigras 1.0.2
 
 Documentation and layout only. Numerical results are unchanged: the same
