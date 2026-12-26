@@ -83,49 +83,95 @@
   suppressWarnings(gras(x, total[row], total[-row], tol, it))$x
 }
 
-# min sum (z - q)^2 / (2u) subject to B(sg z) = d and z >= 0, by Newton
-# steps on the multipliers of the row and column totals. The gap of a line is
-# compared with the size of this line: a small one must not be lost beside a
-# large one. q > 0 where u > 0, so this size is not zero.
-.nonnegative <- function(q, u, sg, d, B) {
-  on <- u > 0
-  line <- drop(B$of(on)) > 0
+# min sum (z - q)^2 / (2u) subject to B(sg z) = d and z >= 0. The cells are
+# z = max(y, 0) with y - q = u sg (m[i] + m[j]), one multiplier m per line, and
+# the function of m to be minimized consists of quadratic pieces: Newton steps,
+# each to the exact minimum along its direction, end after a few steps. Kept
+# is y and not m, which can be larger by many orders. N: separate blocks of
+# missing cells, see .parts(); in each of them the totals d of the rows and of
+# the columns agree. The gap of a line is compared with its size: a small line
+# must not be lost beside a large one. slack: what a line may miss because its
+# total or its known cells are rounded.
+.nonnegative <- function(q, u, sg, d, N, B, slack=0) {
+  line <- rowSums(abs(N)) > 0
   size <- pmax(abs(d), drop(B$of(q)))
-  at <- function(m) {
-    z <- numeric(length(q))
-    z[on] <- pmax(q + u * sg * drop(B$back(m)), 0)[on]
-    g <- drop(B$of(sg*z)) - d
-    list(m=m, z=z, f=sum(z[on]^2 / u[on]) / 2 - sum(d*m), g=g,
-         gap=max(0, (abs(g) / size)[line]))
+  limit <- pmax(1e-8 * max(size), slack)
+  # Takes the difference between the rows and the columns of each part (the
+  # columns of M) out of v, most of it from the large lines.
+  even <- function(v, M) {
+    share <- drop(crossprod(M, v)) / drop(crossprod(abs(M), size))
+    v - size * drop(M %*% share)
   }
-  best <- a <- at(numeric(length(d)))
+  # Parts of a block that are connected by free cells; a line without a free
+  # cell is a part of its own.
+  parts <- function(free) {
+    M <- .parts(matrix(free, length(B$rows)))
+    cbind(M, diag(length(d))[, line & rowSums(abs(M)) == 0, drop=FALSE])
+  }
+  y <- terms <- q
+  total <- d
+  least <- Inf
   idle <- 0L
   for (k in seq_len(500L)) {
-    if (a$gap <= 1e-15) break
-    # A cell at zero keeps a small weight, so that a line can leave zero.
-    step <- -drop(.pinv(B$gram(u * ifelse(a$z > 0, 1, 1e-6)), 1e-14) %*% a$g)
-    slope <- sum(a$g * step)
-    s <- 1
-    repeat {
-      b <- at(a$m + s*step)
-      if (b$f <= a$f + 1e-4*s*slope || b$gap < a$gap / 2 || s < 1e-12) break
-      s <- s / 2
-    }
-    a <- b
-    if (a$gap < best$gap) {
-      best <- a
+    z <- pmax(y, 0)
+    sums <- drop(B$of(z))
+    # Gaps of the lines, without the rounding noise in the sums of a block and
+    # of a part. Free cells cannot close a gap between parts (apart).
+    M <- parts(z > 0)
+    g <- even(drop(B$of(sg*z)) - total, N)
+    e <- drop(crossprod(M, g))
+    apart <- any(abs(e) > 1e-14 * drop(crossprod(abs(M), pmax(size, sums))))
+    if (!apart) g <- even(g, M)
+    gap <- max((abs(g) / pmax(size, 1e-4*sums))[line])
+    if (gap < least) {
+      least <- gap
+      best <- z
       idle <- 0L
-    } else {
-      idle <- idle + 1L
-      if (idle >= 5L && max(abs(best$g)) <= 1e-11 * max(size)) break
+    } else idle <- idle + 1L
+    if (least <= 1e-15 || (idle >= 5L && least <= 1e-10)) break
+    # Newton step with the free cells, or the parts move against each other
+    # until cells at zero open.
+    use <- (z > 0) != apart
+    G <- B$gram(u * use)
+    p <- if (apart) M %*% (.pinv(crossprod(M, G %*% M), 1e-14) %*% e) else
+         .pinv(G, 1e-14) %*% g
+    p <- -drop(p)
+    v <- u * sg * drop(B$back(p))
+    most <- u * drop(B$back(abs(p)))
+    v[abs(v) <= 1e-14*most] <- 0
+    # The slope along p rises with the curvature sum(v^2/u) of the free cells.
+    w <- ifelse(v == 0, 0, v^2 / u)
+    slope <- -sum(w[use])
+    if (slope == 0) break
+    turn <- which(v != 0 & (y > 0) == (v < 0))
+    at <- -y[turn] / v[turn]
+    turn <- turn[order(at)]
+    at <- c(0, sort(at))
+    opens <- ifelse(v[turn] > 0, w[turn], 0)
+    curve <- sum(w[y > 0 & v > 0]) + cumsum(c(0, opens)) +
+             rev(cumsum(rev(c(w[turn] - opens, 0))))
+    slope <- slope + c(0, cumsum(curve[-length(curve)] * diff(at)))
+    n <- max(which(slope < 0))
+    if (curve[n] > 0) s <- at[n] - slope[n] / curve[n] else {
+      # No cells with these signs have the totals: p proves it. If only
+      # rounding is the cause, the smallest change of the totals helps.
+      if (sum(p*d) > sum(abs(p)*limit)) break
+      s <- at[n]
+      change <- even(size*p, N)
+      total <- total + slope[n] * change / sum(change*p)
     }
+    y <- y + s*v
+    terms <- pmax(terms, abs(y), s*most)
   }
-  if (max(abs(best$g)) > 1e-8 * max(size))
+  if (any(abs(drop(B$of(sg*best)) - d) > limit))
     stop(paste("the missing cells cannot meet the totals a_row and a_col",
                "with the signs of the last earlier table; supply a cell",
                "that changed its sign"))
-  # Rounding noise in cells that are zero.
-  ifelse(best$z > 1e-10 * (q + u*drop(B$back(abs(best$m)))), best$z, 0)
+  # Rounding noise in cells that are zero: small beside the values that the
+  # cell has passed through and beside both of its lines.
+  none <- pmin(1e-10*terms,
+               1e-12 * as.vector(outer(size[B$rows], size[-B$rows], pmin)))
+  ifelse(best > none, best, 0)
 }
 
 # Missing cells of the older table A with totals r and c. G is the last
@@ -135,15 +181,16 @@
   least <- 1e-9 * sum(abs(G))
   sg <- ifelse(G < 0, -1, 1)
   # A cell that is zero in the earlier table starts from a small value.
-  small <- 1e-4 * pmax(abs(outer(r, c)) / max(abs(sum(r)), 1e-9*sum(abs(r))),
-                       least)
+  whole <- max(abs(sum(r)), 1e-9*sum(abs(r)))
+  small <- 1e-4 * pmax(abs(outer(r, c)) / if (whole > 0) whole else 1, least)
   q <- ifelse(G == 0, small, abs(G))
   A[miss] <- 0
   repeat {
     # What the known cells leave of the totals. Zero but for rounding is
     # judged by the total and the known cells of the line.
+    size <- pmax(abs(c(r, c)), drop(B$of(abs(A))))
     d <- c(r, c) - drop(B$of(A))
-    d[abs(d) <= 1e-10 * pmax(abs(c(r, c)), drop(B$of(abs(A))))] <- 0
+    d[abs(d) <= 1e-10*size] <- 0
     # A cell that is alone in its row or column is given by the total, and
     # so is its sign.
     ij <- which(miss, arr.ind=TRUE)
@@ -162,10 +209,24 @@
     if (!any(zero)) break
     miss <- miss & drop(B$back(as.numeric(zero))) == 0
   }
-  if (any(plus + minus == 0 & abs(d) > 1e-6*big))
-    stop("a_row and a_col disagree with the known cells of ival")
+  # The totals may be rounded: a line without missing cells may miss its
+  # total, and so the rests of a separate block of missing cells may disagree.
+  # Their difference is spread in proportion to them; no sign changes.
+  full <- plus + minus == 0
+  N <- .parts(miss)
+  q <- ifelse(miss, q, 0)
   u <- ifelse(miss, pmax(q, least), 0)
-  if (any(miss)) A <- A + sg * .nonnegative(ifelse(miss, q, 0), u, sg, d, B)
+  gap <- drop(crossprod(N, d))
+  rest <- drop(crossprod(abs(N), abs(d)))
+  open <- pmax(abs(d), drop(B$of(q)))[!full]
+  if (any(full & abs(d) > 1e-6*big) ||
+      any(abs(gap) > pmax(pmin(1e-6*big, 1e-2*rest), 1e-8*max(open, 0))))
+    stop("a_row and a_col disagree with the known cells of ival")
+  if (any(miss)) {
+    d <- d - abs(d) * drop(N %*% (gap / ifelse(rest > 0, rest, 1)))
+    A <- A + sg * .nonnegative(q, u, sg, ifelse(full, 0, d), N, B,
+                               1e-6*size)
+  }
   list(Z=A, u=u, open=miss)
 }
 
@@ -356,10 +417,18 @@
     S <- close * rep(S, each=n)
     diag(S) <- 0
     diag(S) <- rowSums(abs(S))
-    Q <- .pinv(tcrossprod(out$grow) + phi*H + S, 1e-13)
+    C <- tcrossprod(out$grow) + phi*H
+    Q <- .pinv(C + S, 1e-13)
     q <- drop(Q %*% m)
     out$g <- sum(q * drop(close %*% b)) / sum(q*m)
-    out$gain <- (diag(n) - S %*% (Q - outer(q, q / sum(q*m)))) %*% close
+    # Estimate: g m + C M b or, the same in exact arithmetic, b - S M b. A line
+    # takes the form with the smaller variance: with a stated error that is
+    # larger by many orders (an unknown total) the other one has no digits.
+    M <- Q - outer(q, q / sum(q*m))
+    gain <- outer(m, q / sum(q*m)) + C %*% M
+    own <- diag(S) <= diag(C)
+    gain[own, ] <- (diag(n) - S %*% M)[own, ]
+    out$gain <- gain %*% close
   }
   estimate <- drop(close %*% (out$gain %*% b))
   # Zero but for rounding is judged by the terms of this total: others may be
