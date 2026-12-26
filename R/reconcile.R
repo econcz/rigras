@@ -60,55 +60,72 @@
 # ---- Step 1: complete the older table and learn from earlier ones --------
 
 # GRAS update of an earlier table. A line of one sign whose new total is
-# zero becomes zero, the limit of the GRAS factor.
-.update <- function(x, r, c, tol, it) {
-  none <- 1e-12 * max(abs(r), abs(c))
+# zero becomes zero, the limit of the GRAS factor. Zero but for rounding is
+# judged within the line: by its cells in x and by the known cells behind the
+# new total (size: their sizes, added up by row and by column). A total of the
+# other sign can only be rounding: there the largest total counts, too.
+.update <- function(x, r, c, tol, it, size=0) {
+  row <- seq_along(r)
+  total <- c(r, c)
+  most <- max(abs(total))
   repeat {
-    one <- function(x) rowSums(x != 0) > 0 &
-                       (rowSums(x > 0) == 0 | rowSums(x < 0) == 0)
-    i <- abs(r) <= none & one(x)
-    j <- abs(c) <= none & one(t(x))
-    if (!any(i) && !any(j)) break
-    x[i, ] <- 0
-    x[, j] <- 0
+    lines <- function(f) c(rowSums(f(x)), colSums(f(x)))
+    plus <- lines(function(x) x > 0) > 0
+    minus <- lines(function(x) x < 0) > 0
+    other <- ifelse(total * (plus - minus) > 0, 0, most)
+    zero <- plus != minus &
+            abs(total) <= 1e-12 * pmax(size, lines(abs), other)
+    if (!any(zero)) break
+    x[zero[row], ] <- 0
+    x[, zero[-row]] <- 0
+    total[zero] <- 0
   }
-  suppressWarnings(gras(x, r, c, tol, it))$x
+  suppressWarnings(gras(x, total[row], total[-row], tol, it))$x
 }
 
 # min sum (z - q)^2 / (2u) subject to B(sg z) = d and z >= 0, by Newton
-# steps on the multipliers of the row and column totals.
+# steps on the multipliers of the row and column totals. The gap of a line is
+# compared with the size of this line: a small one must not be lost beside a
+# large one. q > 0 where u > 0, so this size is not zero.
 .nonnegative <- function(q, u, sg, d, B) {
   on <- u > 0
+  line <- drop(B$of(on)) > 0
+  size <- pmax(abs(d), drop(B$of(q)))
   at <- function(m) {
     z <- numeric(length(q))
     z[on] <- pmax(q + u * sg * drop(B$back(m)), 0)[on]
-    list(m=m, z=z, f=sum(z[on]^2 / u[on]) / 2 - sum(d*m),
-         g=drop(B$of(sg*z)) - d)
+    g <- drop(B$of(sg*z)) - d
+    list(m=m, z=z, f=sum(z[on]^2 / u[on]) / 2 - sum(d*m), g=g,
+         gap=max(0, (abs(g) / size)[line]))
   }
-  size <- max(abs(d), drop(B$of(q)))
   best <- a <- at(numeric(length(d)))
+  idle <- 0L
   for (k in seq_len(500L)) {
-    if (max(abs(a$g)) <= 1e-15 * size) break
+    if (a$gap <= 1e-15) break
     # A cell at zero keeps a small weight, so that a line can leave zero.
     step <- -drop(.pinv(B$gram(u * ifelse(a$z > 0, 1, 1e-6)), 1e-14) %*% a$g)
     slope <- sum(a$g * step)
     s <- 1
     repeat {
       b <- at(a$m + s*step)
-      if (b$f <= a$f + 1e-4*s*slope || max(abs(b$g)) < max(abs(a$g)) / 2 ||
-          s < 1e-12) break
+      if (b$f <= a$f + 1e-4*s*slope || b$gap < a$gap / 2 || s < 1e-12) break
       s <- s / 2
     }
     a <- b
-    if (max(abs(a$g)) < max(abs(best$g))) best <- a
-    else if (k > 5L && max(abs(best$g)) <= 1e-11 * size) break
+    if (a$gap < best$gap) {
+      best <- a
+      idle <- 0L
+    } else {
+      idle <- idle + 1L
+      if (idle >= 5L && max(abs(best$g)) <= 1e-11 * max(size)) break
+    }
   }
-  if (max(abs(best$g)) > 1e-8 * size)
+  if (max(abs(best$g)) > 1e-8 * max(size))
     stop(paste("the missing cells cannot meet the totals a_row and a_col",
                "with the signs of the last earlier table; supply a cell",
                "that changed its sign"))
   # Rounding noise in cells that are zero.
-  ifelse(best$z > 1e-12*size, best$z, 0)
+  ifelse(best$z > 1e-10 * (q + u*drop(B$back(abs(best$m)))), best$z, 0)
 }
 
 # Missing cells of the older table A with totals r and c. G is the last
@@ -123,8 +140,10 @@
   q <- ifelse(G == 0, small, abs(G))
   A[miss] <- 0
   repeat {
+    # What the known cells leave of the totals. Zero but for rounding is
+    # judged by the total and the known cells of the line.
     d <- c(r, c) - drop(B$of(A))
-    d[abs(d) <= 1e-10*big] <- 0
+    d[abs(d) <= 1e-10 * pmax(abs(c(r, c)), drop(B$of(abs(A))))] <- 0
     # A cell that is alone in its row or column is given by the total, and
     # so is its sign.
     ij <- which(miss, arr.ind=TRUE)
@@ -213,7 +232,8 @@
   before <- c(n - 2L, n - 3L)
   for (k in before[before > 0L]) {
     x <- tables[[k+1L]]
-    g <- tryCatch(.update(tables[[k]], rowSums(x), colSums(x), tol, it),
+    g <- tryCatch(.update(tables[[k]], rowSums(x), colSums(x), tol, it,
+                          drop(B$of(abs(x)))),
                   error=function(e) NULL)
     if (is.null(g)) {
       notes <- c(notes, sprintf(paste("earlier table %d could not be updated",
@@ -259,17 +279,18 @@
   paste("column", k - nr)
 
 # z: older table without its fixed cells; b, s: new totals and standard
-# errors, net of fixed cells. Returns the estimate of the totals as
-# gain %*% b, the variances S and grow (grow grow' is the covariance of the
-# growth of the totals).
-.totals <- function(z, b, s, tau2, phi, conflict, tol, B) {
+# errors, net of fixed cells; size: sizes of the totals with fixed cells.
+# Returns the estimate of the totals as gain %*% b, the variances S and grow
+# (grow grow' is the covariance of the growth of the totals).
+.totals <- function(z, b, s, tau2, phi, conflict, tol, B,
+                    size=pmax(1, abs(b))) {
   nr <- length(B$rows)
   n <- length(b)
   side <- rep(1:2, c(nr, n - nr))
   N <- .parts(matrix(z != 0, nr))
   notes <- character()
   empty <- rowSums(abs(N)) == 0
-  gone <- which(empty & abs(b) > tol*max(1, abs(b)))
+  gone <- which(empty & abs(b) > pmax(tol*size, 1e-14*max(abs(b))))
   if (length(gone)) {
     if (any(s[gone] == 0))
       stop(sprintf("%s has no free cell but a nonzero exact total",
@@ -298,7 +319,10 @@
     }
     return(c(list(estimate=b), out, list(notes=notes)))
   }
-  factor <- (sums[1L] - sums[2L])^2 / sum(s^2)
+  # A difference that is only rounding says nothing about the errors.
+  gap <- sums[1L] - sums[2L]
+  if (abs(gap) <= 1e-14*sum(abs(b))) gap <- 0
+  factor <- gap^2 / sum(s^2)
   if (factor > 3.84) {
     out$factor <- factor
     out$S <- factor * s^2
@@ -335,10 +359,19 @@
     Q <- .pinv(tcrossprod(out$grow) + phi*H + S, 1e-13)
     q <- drop(Q %*% m)
     out$g <- sum(q * drop(close %*% b)) / sum(q*m)
-    out$gain <- (diag(n) - S %*% (Q - tcrossprod(q) / sum(q*m))) %*% close
+    out$gain <- (diag(n) - S %*% (Q - outer(q, q / sum(q*m)))) %*% close
   }
   estimate <- drop(close %*% (out$gain %*% b))
-  estimate[s > 0 & abs(estimate) <= 1e-12*max(abs(b))] <- 0
+  # Zero but for rounding is judged by the terms of this total: others may be
+  # larger by many orders.
+  terms <- drop(abs(close) %*% (abs(out$gain) %*% abs(b)))
+  none <- s > 0 & abs(estimate) <= 1e-14*terms
+  lost <- which(none & abs(b) > pmax(s, 1e-10*drop(B$of(abs(z)))))
+  if (length(lost))
+    stop(sprintf(paste("the total of %s is lost in the rounding of much larger",
+                       "totals: state a smaller standard error for it"),
+                 .line(lost[1L], nr)))
+  estimate[none] <- 0
   c(list(estimate=estimate), out, list(notes=notes))
 }
 
@@ -613,7 +646,31 @@
 
 # ---- Inputs, order of the steps and result -------------------------------
 
+# A setting: the first of the two choices is the default. Only full words
+# count, as in the other languages.
+.choice <- function(x, choices, name) {
+  if (is.null(x) || identical(x, choices)) return(choices[1L])
+  if (!is.character(x) || length(x) != 1L || !x %in% choices)
+    stop(sprintf("%s must be \"%s\" or \"%s\"", name, choices[1L],
+                 choices[2L]))
+  x
+}
+
+# The first-stage fit without rounding noise: a cell of at most 1e-12 of the
+# largest one is zero, unless its known value (prior) is itself that small.
+.denoised <- function(x, prior) {
+  none <- 1e-12 * max(abs(x))
+  noise <- abs(x) <= none
+  if (!is.null(prior))
+    noise <- noise & (is.na(prior) | prior == 0 | abs(prior) > none)
+  x[noise] <- 0
+  x
+}
+
 .numbers <- function(x, n, name) {
+  # In a matrix with several rows and columns the order would decide.
+  if (sum(dim(x) > 1L) > 1L)
+    stop(sprintf("%s must be a vector, not a matrix", name))
   if (!is.numeric(x) || length(x) != n || any(!is.finite(x)))
     stop(sprintf("%s must hold %d finite numbers", name, n))
   as.double(x)
@@ -625,6 +682,9 @@
   if (length(x) == 1L) x <- rep(x, n)
   x <- .numbers(x, n, name)
   if (any(x < 0)) stop(sprintf("%s must not be negative", name))
+  # Their squares have to be numbers.
+  if (any(x > 0 & (x < 1e-100 | x > 1e100)))
+    stop(sprintf("%s must be 0 or between 1e-100 and 1e+100", name))
   x
 }
 
@@ -660,6 +720,11 @@
   nc <- length(b) - nr
   row <- B$rows
   zero <- if (identical(zero_diagonal, "exact")) "exact" else FALSE
+  # The same values as in version 1.0: a number counts, 0 is FALSE.
+  flag <- is.logical(zero_diagonal) || is.numeric(zero_diagonal)
+  if (isFALSE(zero) && !(flag && length(zero_diagonal) == 1L &&
+                         !is.na(zero_diagonal)))
+    stop("zero_diagonal must be TRUE, FALSE or \"exact\"")
   prior <- .table(ival, nr, nc, "ival", complete=FALSE)
   if (!impute && anyNA(prior))
     stop("with impute=FALSE, ival must be complete, real and finite")
@@ -702,10 +767,7 @@
     })
     if (any(out$fit$replaced)) stop("cannot balance a fit with replaced cells")
     if (is.null(out$prior)) out$prior <- prior
-    # Rounding noise of the fit in cells that are zero there.
-    Z <- out$fit$x
-    Z[abs(Z) <= 1e-12*max(abs(Z))] <- 0
-    out$Z <- Z
+    out$Z <- .denoised(out$fit$x, out$prior)
     out$notes <- paste(
       "the missing cells were filled in by TMPinvi from the",
       if (given) "older totals" else "new totals",
@@ -730,7 +792,9 @@
     out$Z <- prior
   }
   if (length(history)) {
-    G <- tryCatch(.update(history[[length(history)]], a[row], a[-row], tol, it),
+    known <- drop(B$of(abs(ifelse(miss, 0, prior))))
+    G <- tryCatch(.update(history[[length(history)]], a[row], a[-row], tol, it,
+                          known),
                   error=function(e)
                     stop(paste("the last earlier table cannot be updated to",
                                "the older totals:", conditionMessage(e)),
@@ -754,6 +818,8 @@
   .controls(0, 0, tol, it)
   if (!is.numeric(level) || !isTRUE(level > 0 && level < 1))
     stop("level must be a number between 0 and 1")
+  if (!length(b_row) || !length(b_col))
+    stop("b_row and b_col must not be empty")
   nr <- length(b_row)
   nc <- length(b_col)
   B <- .sums(nr, nc)
@@ -788,7 +854,8 @@
   z <- ifelse(fixed, 0, as.vector(Z))
 
   net <- b - drop(B$of(offset))
-  total <- .totals(z, net, s, learned$tau2, learned$phi, conflict, tol, B)
+  total <- .totals(z, net, s, learned$tau2, learned$phi, conflict, tol, B,
+                   pmax(1, abs(b), drop(B$of(abs(offset)))))
   target <- b + (total$estimate - net)
   plus <- drop(B$of(z > 0)) > 0
   minus <- drop(B$of(z < 0)) > 0

@@ -472,8 +472,8 @@ igras <- function(b_row, b_col, ival=NULL, ..., i=1L, j=1L,
                   b_sub=NULL, se_sub=NULL, sub=NULL, history=NULL,
                   reports=c("huber", "gls"), conflict=c("error", "rescale"),
                   level=0.95) {
-  reports <- match.arg(reports)
-  conflict <- match.arg(conflict)
+  reports <- .choice(reports, c("huber", "gls"), "reports")
+  conflict <- .choice(conflict, c("error", "rescale"), "conflict")
   # Without a new argument the code of version 1.0 runs.
   extended <- conflict == "rescale" ||
     !all(vapply(list(a_row, a_col, se_row, se_col, b_sub, se_sub, sub,
@@ -546,9 +546,7 @@ igras <- function(b_row, b_col, ival=NULL, ..., i=1L, j=1L,
                            postestimation=postestimation, update=update,
                            zero_diagonal=zero_diagonal)
   if (any(fit$replaced)) stop("cannot balance a fit with replaced cells")
-  # Rounding noise of the fit in cells that are zero there.
-  seed <- fit$x
-  seed[abs(seed) <= 1e-12*max(abs(seed))] <- 0
+  seed <- .denoised(fit$x, prior)
   if (!is.null(dimnames(prior))) dimnames(seed) <- dimnames(prior)
   g <- gras(seed, b_row, b_col, gras_tolerance, gras_iterations, limits,
             if (identical(zero_diagonal, "exact")) "exact" else FALSE)
