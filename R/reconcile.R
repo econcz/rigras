@@ -303,8 +303,8 @@
     out$factor <- factor
     out$S <- factor * s^2
     notes <- c(notes, sprintf(paste(
-      "the grand totals differ by %.3g of its standard errors: all stated",
-      "standard errors of the totals were multiplied by %.3g"),
+      "the grand totals differ by %.3g standard errors of their difference:",
+      "all stated standard errors of the totals were multiplied by %.3g"),
       sqrt(factor), sqrt(factor)))
   }
   S <- out$S
