@@ -1,5 +1,5 @@
 # Version 2.0: older totals, uncertain totals, subtotals, standard errors.
-# cases.csv is shared by all ports: inputs and results of 19 calls, one value
+# cases.csv is shared by all ports: inputs and results of 25 calls, one value
 # per line (k: earlier table, i: row, j: column).
 
 saved <- local({
@@ -52,6 +52,7 @@ test_that("saved cases are reproduced", {
       expect_null(f$reconcile)
       next
     }
+    expect_identical(as.vector(f$x) == 0, as.vector(s$out$x) == 0)
     for (m in c("se", "lower", "upper")) near(f[[m]], s$out[[m]])
     for (m in setdiff(names(s$out), c("x", "seed", "se", "lower", "upper"))) {
       p <- strsplit(m, "_")[[1L]]
@@ -86,6 +87,38 @@ test_that("signs, zeros and exact information are kept", {
   f <- do.call(igras, c(s, saved$user_bounds$args[c("b_sub", "se_sub", "sub")]))
   near(rowSums(f$x), s$b_row, 1e-10)
   expect_equal(f$reconcile$rows$se, numeric(4))
+})
+
+test_that("small errors are kept beside large cells", {
+  # Totals and subtotals known up to rounding, cells in the millions
+  s <- saved$rounded_totals$args
+  r <- do.call(igras, s)$reconcile
+  for (m in c("rows", "cols", "subtotals"))
+    expect_true(all(r[[m]]$se > .2 & r[[m]]$se < .3))
+  # With exact totals the first two subtotals determine each other.
+  s$se_row <- s$se_col <- NULL
+  r <- do.call(igras, s)$reconcile
+  expect_equal(c(r$rows$se, r$cols$se), numeric(9))
+  near(r$subtotals$se, .29 / sqrt(c(2, 2, 1)), 1e-5)
+})
+
+test_that("earlier tables may predict the older one without error", {
+  r <- do.call(igras, saved$exact_history$args)$reconcile
+  expect_identical(c(r$a, r$b), c(0, 0))
+  expect_match(r$notes, "phi was set to its lower limit", all=FALSE)
+})
+
+test_that("contradictions of exact information are found", {
+  s <- saved$exact_subtotals$args
+  s$sub[2, ] <- rep(0:1, c(15, 5))
+  s$b_sub[2] <- 1.1 * s$b_row[4]
+  expect_error(do.call(igras, s),
+               paste("exact subtotal 2 contradicts the totals or the other",
+                     "exact subtotals"))
+  expect_error(igras(c(10, 20, 30), 61, matrix(c(9, 21, 29), 3), se_col=1,
+                     history=matrix(c(8, 20, 30), 3),
+                     bounds=cbind(NA, c(5, NA, NA))),
+               "no table meets the exact totals, exact subtotals and bounds")
 })
 
 test_that("order of lines and units do not matter", {
@@ -123,15 +156,14 @@ test_that("information never increases a standard error under one law", {
     y <- as.vector(.update(matrix(z, 5), total$estimate[1:5],
                            total$estimate[6:9], 1e-12, 20000L))
     cov <- .covariance(abs(y), total, B)
-    om <- .1*abs(y)
+    parts <- list(cov$update(.1*abs(y)), cov$totals)
     L <- matrix(as.numeric(runif(60) < .3), 3)
     L[, 1] <- 1
     se <- lapply(0:3, function(m) {
       M <- L[seq_len(m), , drop=FALSE]
-      f <- .subtotals(y, om, function(x) cov$times(om, x), M,
-                      drop(M %*% y) + rnorm(m, 0, .1), rep(.1, m),
-                      rep(-Inf, 20), rep(Inf, 20), "gls")
-      .standard_errors(om, cov, NULL, M, f$K, f$s1, total$S, B)
+      f <- .subtotals(y, parts, M, drop(M %*% y) + rnorm(m, 0, .1),
+                      rep(.1, m), rep(-Inf, 20), rep(Inf, 20), "gls")
+      .standard_errors(parts, M, f$K, f$s1, B, f$exact)
     })
     for (m in 1:3) {
       expect_true(all(se[[m+1]]$cell <= se[[m]]$cell + 1e-9))
@@ -147,12 +179,12 @@ test_that("huber weights have one solution", {
   total <- .totals(z, drop(B$of(z)), rep(.05, 9), c(.01, .02), .1, "error",
                    1e-10, B)
   cov <- .covariance(z, total, B)
-  om <- .1*z
+  parts <- list(cov$update(.1*z), cov$totals)
   L <- matrix(as.numeric(runif(80) < .4), 4)
   b <- drop(L %*% z) * c(1, 1.6, .5, 1.02)
   s <- .05*b
-  fit <- function(start) .subtotals(z, om, function(x) cov$times(om, x), L, b,
-                                    s, 1e-4*z, rep(Inf, 20), "huber", start)
+  fit <- function(start) .subtotals(z, parts, L, b, s, 1e-4*z, rep(Inf, 20),
+                                    "huber", start)
   f <- fit(s^2)
   expect_true(any(f$s1 > s^2))
   e <- abs(b - drop(L %*% f$x)) / s
@@ -168,7 +200,8 @@ test_that("limits give the nearest point", {
     x0 <- rnorm(8)
     lo <- rep(-.3, 8)
     hi <- rep(.4, 8)
-    f <- .limited(x0, lo, hi, rep(1e-12, 8), function(p) V[, p])
+    f <- .limited(x0, lo, hi, rep(1e-12, 8), function(p) V[, p],
+                  1e-10*diag(V))
     expect_true(all(f$x >= lo - 1e-9 & f$x <= hi + 1e-9))
     # x = x0 + V nu with nu > 0 at lower, < 0 at upper limits, 0 elsewhere
     nu <- solve(V, f$x - x0)
@@ -176,7 +209,8 @@ test_that("limits give the nearest point", {
     expect_true(all(nu[f$held] * ifelse(f$x[f$held] < 0, 1, -1) > 0))
   }
   expect_error(.limited(c(0, 0), c(1, 1), c(2, 2), rep(1e-12, 2),
-                        function(p) c(1, -1) * c(1, -1)[p]), "no table meets")
+                        function(p) c(1, -1) * c(1, -1)[p], rep(1e-10, 2)),
+               "no table meets")
 })
 
 test_that("wrong inputs are explained", {

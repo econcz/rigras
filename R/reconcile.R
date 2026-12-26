@@ -32,16 +32,30 @@
                      M[cbind(j, i)] + M[cbind(j, j)])
 }
 
-# Generalized inverse of a symmetric matrix. It is scaled to a unit
-# diagonal first, so that lines of very different size are treated alike.
-.pinv <- function(G, tol) {
+# Generalized inverse V V' of a symmetric matrix: .root() is V, .pinv() the
+# product. The matrix is scaled to a unit diagonal first, so that lines of
+# very different size are treated alike. svd() and not eigen(): the LAPACK
+# routine of eigen(symmetric=TRUE), dsyevr, loses accuracy in some builds of
+# LAPACK.
+.root <- function(G, tol) {
   d <- sqrt(pmax(diag(G), 0))
   d[d == 0] <- 1
-  e <- eigen((G + t(G)) / (2 * outer(d, d)), symmetric=TRUE)
-  k <- e$values > tol * max(e$values, 0)
-  V <- e$vectors[, k, drop=FALSE] / d
-  tcrossprod(V / rep(sqrt(e$values[k]), each=nrow(V)))
+  e <- svd((G + t(G)) / (2 * outer(d, d)), nu=0L)
+  k <- e$d > tol * max(e$d, 0)
+  V <- e$v[, k, drop=FALSE] / d
+  V / rep(sqrt(e$d[k]), each=nrow(V))
 }
+
+.pinv <- function(G, tol) tcrossprod(.root(G, tol))
+
+# Variances v, computed as the difference of variances of a given size: what
+# is below 1e-10 of this size is rounding noise.
+.clean <- function(v, size) ifelse(size > 0 & v > 1e-10*size, v, 0)
+
+# This size for b'P N P b (N: variances, not negative) at every cell. If it
+# is itself zero but for rounding, the sum without signs gives the limit.
+.size <- function(P, N, B) pmax(B$quad(P %*% N %*% P),
+                                1e-4 * B$quad(abs(P) %*% N %*% abs(P)))
 
 # ---- Step 1: complete the older table and learn from earlier ones --------
 
@@ -93,7 +107,8 @@
     stop(paste("the missing cells cannot meet the totals a_row and a_col",
                "with the signs of the last earlier table; supply a cell",
                "that changed its sign"))
-  best$z
+  # Rounding noise in cells that are zero.
+  ifelse(best$z > 1e-12*size, best$z, 0)
 }
 
 # Missing cells of the older table A with totals r and c. G is the last
@@ -135,12 +150,14 @@
   list(Z=A, u=u, open=miss)
 }
 
-# Size-weighted variance of the log growth of the totals.
+# Size-weighted variance of the log growth of the totals; below 1e-24 it is
+# rounding noise.
 .growth <- function(u, v) {
   k <- u > 0 & v > 0
   w <- u[k] / sum(u[k])
   l <- log(v[k] / u[k])
-  sum(w * (l - sum(w*l))^2)
+  tau2 <- sum(w * (l - sum(w*l))^2)
+  if (tau2 > 1e-24) tau2 else 0
 }
 
 # Errors of a GRAS update g of a table that is known (x): errors and sizes
@@ -150,18 +167,22 @@
   m <- mean(w[w > 0])
   h <- w * B$quad(.pinv(B$gram(w), 1e-10))
   k <- w > 0 & !skip & h < 1 - 1e-12
-  cbind(u=((as.vector(g) - as.vector(x)) / m)[k], r=(w / m)[k], h=h[k])
+  u <- as.vector(g) - as.vector(x)
+  u[abs(u) <= 1e-12*w] <- 0
+  cbind(u=(u / m)[k], r=(w / m)[k], h=h[k])
 }
 
 # Variance law of these errors: a share c grows with the square of the
-# size, the rest with the size. Most likely c on a grid.
+# size, the rest with the size. Most likely c on a grid; the smallest one if
+# several are equally likely.
 .law <- function(d) {
+  if (all(d[, "u"] == 0)) return(c(0, 0))
   best <- Inf
   for (c in (0:20) / 20) {
     v <- ((1 - c)*d[, "r"] + c*d[, "r"]^2) * (1 - d[, "h"])
     s <- mean(d[, "u"]^2 / v)
     f <- length(v)*log(s) + sum(log(v))
-    if (f < best) {
+    if (f < best - 1e-6) {
       best <- f
       law <- c(s*(1 - c), s*c)
     }
@@ -179,10 +200,13 @@
   known <- !miss & G != 0
   notes <- character()
   phi <- sum((A - G)[known]^2) / sum(abs(G)[known])
-  least <- 1e-12 * mean(abs(G)[G != 0])
-  if (!is.finite(phi) || phi < least) {
-    phi <- least
-    notes <- "the last earlier table predicts the older table without error"
+  size <- if (any(G != 0)) mean(abs(G)[G != 0]) else 0
+  # Errors below 0.01% of a mean cell: a smaller phi would make step 4 almost
+  # singular, so that rounding decides.
+  if (!is.finite(phi) || phi < 1e-8*size) {
+    phi <- 1e-8*size
+    notes <- paste("the last earlier table predicts the older table without",
+                   "error: phi was set to its lower limit")
   }
   d <- .update_errors(G, A, miss, B)
   updates <- as.integer(nrow(d) > 0)
@@ -196,8 +220,9 @@
                                       "to the next one and was left out"), k))
       next
     }
-    d <- rbind(d, .update_errors(g, x, FALSE, B))
-    updates <- updates + 1L
+    e <- .update_errors(g, x, FALSE, B)
+    d <- rbind(d, e)
+    updates <- updates + as.integer(nrow(e) > 0)
   }
   law <- NULL
   if (nrow(d)) law <- .law(d)
@@ -209,8 +234,7 @@
     notes <- c(notes, "no earlier update can be judged: no standard errors")
   list(tau2=c(.growth(total(O, 1L), total(A, 1L)),
               .growth(total(O, 2L), total(A, 2L))),
-       phi=phi, law=law, updates=updates, size=mean(abs(G)[G != 0]),
-       notes=notes)
+       phi=phi, law=law, updates=updates, size=size, notes=notes)
 }
 
 # ---- Step 2: reconcile the new totals ------------------------------------
@@ -236,7 +260,8 @@
 
 # z: older table without its fixed cells; b, s: new totals and standard
 # errors, net of fixed cells. Returns the estimate of the totals as
-# gain %*% b, the variances S and grow (growth of the totals).
+# gain %*% b, the variances S and grow (grow grow' is the covariance of the
+# growth of the totals).
 .totals <- function(z, b, s, tau2, phi, conflict, tol, B) {
   nr <- length(B$rows)
   n <- length(b)
@@ -254,7 +279,9 @@
   }
   b[empty] <- s[empty] <- 0
   gaps <- function(b) max(0, abs(crossprod(N, b))) > tol*max(1, abs(b))
-  sums <- c(sum(b[side == 1]), sum(b[side == 2]))
+  # Sums of cells of both signs can be zero but for rounding.
+  whole <- function(x) if (abs(sum(x)) > 1e-12*sum(abs(x))) sum(x) else 0
+  sums <- c(whole(b[side == 1]), whole(b[side == 2]))
   out <- list(gain=diag(n), S=s^2, grow=matrix(0, n, n), g=NA_real_,
               factor=1)
   if (all(s == 0)) {
@@ -291,82 +318,124 @@
     notes <- c(notes, paste("no earlier table: the growth of the totals is",
                             "taken as unknown"))
   } else {
-    ratio <- mean(sums) / sum(z)
-    if (!is.finite(ratio) || ratio <= 0)
+    if (mean(sums) * whole(z) <= 0)
       stop(paste("the grand totals of the older table and of the new totals",
                  "must have the same sign"))
+    ratio <- mean(sums) / whole(z)
     m <- drop(B$of(z)) * ratio
     H <- B$gram(abs(z) * ratio)
-    out$grow <- H %*% (tau2[side] * H)
-    Q <- .pinv(out$grow + phi*H + diag(S), 1e-13)
+    out$grow <- H * rep(sqrt(tau2[side]), each=n)
+    # The gap says nothing about the growth and is closed first: with it Q
+    # is almost singular if the errors of the totals are small. The errors
+    # that are left have the covariance S. Its diagonal is the sum of the
+    # other entries: a difference of variances would lose digits.
+    S <- close * rep(S, each=n)
+    diag(S) <- 0
+    diag(S) <- rowSums(abs(S))
+    Q <- .pinv(tcrossprod(out$grow) + phi*H + S, 1e-13)
     q <- drop(Q %*% m)
-    out$g <- sum(q*b) / sum(q*m)
-    out$gain <- close %*% (diag(n) - S * (Q - tcrossprod(q) / sum(q*m)))
+    out$g <- sum(q * drop(close %*% b)) / sum(q*m)
+    out$gain <- (diag(n) - S %*% (Q - tcrossprod(q) / sum(q*m))) %*% close
   }
-  c(list(estimate=drop(close %*% (out$gain %*% b))), out, list(notes=notes))
+  estimate <- drop(close %*% (out$gain %*% b))
+  estimate[s > 0 & abs(estimate) <= 1e-12*max(abs(b))] <- 0
+  c(list(estimate=estimate), out, list(notes=notes))
 }
 
 # ---- Covariance of the error of the balanced table -----------------------
 
-# Three sources: errors of the update (cell variances om), growth of the
-# totals (grow) and errors of the new totals (S).
+# The errors have up to three independent sources: the update of the table
+# (cell variances om), the new totals (errors S, growth of the totals grow)
+# and the completion of the older table. Every source is a list with the
+# variances of the cells and of the totals (line), the product of its
+# covariance matrix with a matrix x, and the size that the variances of the
+# sums f of cells have before their errors cancel. Rounding noise is removed
+# source by source: an error that is known and small, such as that of a
+# rounded total, must not vanish beside a large one.
 .covariance <- function(w, total, B) {
+  # A share below 1e-10 adds less than 1e-10 of the variance of a total.
+  trim <- function(M, size=1) ifelse(abs(M) > 1e-10*size, M, 0)
+  square <- function(M, G) rowSums((M %*% G) * M)
   P <- .pinv(B$gram(w), 1e-10)
-  J <- P %*% total$gain
-  rest <- diag(nrow(P)) - total$gain
-  of <- total$gain %*% (total$S * t(total$gain)) +
-    rest %*% total$grow %*% t(rest)
+  gain <- trim(total$gain)
+  J <- P %*% gain
+  rest <- trim(diag(nrow(P)) - gain)
+  grow <- trim(rest %*% total$grow, abs(rest) %*% abs(total$grow))
+  of <- gain %*% (total$S * t(gain)) + tcrossprod(grow)
   R <- P %*% of %*% P
+  size <- w^2 * .size(P, diag(diag(of)), B)
   list(P=P,
-       diag=function(om) om - 2*w*om*B$quad(J) +
-         w^2 * B$quad(J %*% B$gram(om) %*% t(J) + R),
-       times=function(om, x) {
-         bx <- B$of(w*x)
-         z <- om * (x - B$back(crossprod(J, bx)))
-         z + w * B$back(R %*% bx - J %*% B$of(z))
-       },
-       totals=function(om) of + rest %*% B$gram(om) %*% t(rest))
+       totals=list(cell=.clean(w^2 * B$quad(R), size), line=diag(of),
+                   times=function(x) w * B$back(R %*% B$of(w*x)),
+                   size=function(f) drop(f(sqrt(size)))^2),
+       update=function(om) {
+         G <- B$gram(om)
+         list(cell=.clean(om - 2*w*om*B$quad(J) +
+                          w^2 * B$quad(J %*% G %*% t(J)), om),
+              line=.clean(square(rest, G), square(abs(rest), G)),
+              times=function(x) {
+                z <- om * (x - B$back(crossprod(J, B$of(w*x))))
+                z - w * B$back(J %*% B$of(z))
+              },
+              size=function(f) drop(f(om)))
+       })
 }
 
-# Further errors from the completion of the older table. o: variances of
-# the missing cells there, u: their weights, D: new over older size.
+# Errors from the completion of the older table. o: variances of the missing
+# cells there, u: their weights, D: new over older size.
 .imputation <- function(w, P, D, u, o, B) {
   Q <- .pinv(B$gram(u), 1e-10)
   A <- B$gram(D*u) %*% Q
   Go <- B$gram(o)
   Gd <- B$gram(D*o)
-  N <- B$gram(D^2*o) - A %*% Gd - Gd %*% t(A) + A %*% Go %*% t(A)
-  list(diag=w^2*B$quad(P %*% N %*% P) +
-         D^2*(o - 2*u*o*B$quad(Q) + u^2*B$quad(Q %*% Go %*% Q)) -
-         2*D*w*(o*(D*B$quad(P) - B$quad(P %*% A)) -
-                u*B$quad(Q %*% (Gd - Go %*% t(A)) %*% P)),
+  N <- B$gram(D^2*o)
+  size <- D^2*o + w^2*.size(P, N, B)
+  N <- N - A %*% Gd - Gd %*% t(A) + A %*% Go %*% t(A)
+  cell <- .clean(w^2*B$quad(P %*% N %*% P) +
+                 D^2*(o - 2*u*o*B$quad(Q) + u^2*B$quad(Q %*% Go %*% Q)) -
+                 2*D*w*(o*(D*B$quad(P) - B$quad(P %*% A)) -
+                        u*B$quad(Q %*% (Gd - Go %*% t(A)) %*% P)), size)
+  list(cell=cell, line=numeric(nrow(P)),
        times=function(x) {
          a <- D * (x - B$back(P %*% B$of(w*x)))
          a <- o * (a - B$back(Q %*% B$of(u*a)))
          a <- D * (a - u*B$back(Q %*% B$of(a)))
          a - w*B$back(P %*% B$of(a))
-       })
+       },
+       size=function(f) drop(f(sqrt(size)))^2)
 }
+
+# The same sources with their covariances of cells and subtotals (V = V L'),
+# and of the subtotals (G = L V L', variances: group).
+.sources <- function(parts, L) lapply(parts, function(p) {
+  V <- if (nrow(L)) p$times(t(L)) else matrix(0, ncol(L), 0L)
+  G <- L %*% V
+  c(p, list(V=V, G=G, group=.clean(diag(G), p$size(function(x) L %*% x))))
+})
 
 # ---- Step 4: subtotals and limits of the cells ---------------------------
 
 # Point nearest to x with lo <= x <= hi in the metric of a covariance
 # matrix, whose columns are column(p): dual active-set method of Goldfarb
-# and Idnani (1983). The solution is unique.
-.limited <- function(x, lo, hi, tol, column) {
+# and Idnani (1983). The solution is unique. least: a cell with a smaller
+# variance cannot move.
+.limited <- function(x, lo, hi, tol, column, least) {
+  none <- "no table meets the exact totals, exact subtotals and bounds"
   start <- x
   set <- integer()
   side <- nu <- numeric()
   A <- matrix(0, length(x), 0L)
-  inverse <- function() .pinv(side * A[set, , drop=FALSE], 1e-14)
+  root <- function() .root(side * A[set, , drop=FALSE], 1e-14)
   for (k in seq_len(20L*length(x) + 100L)) {
     over <- pmax(lo - x, x - hi) - tol
     over[set] <- -Inf
     p <- which.max(over)
     if (over[p] <= 0) {
       at <- ifelse(side > 0, lo[set], hi[set])
-      if (length(set))
-        x <- start + drop(A %*% (inverse() %*% (side * (at - start[set]))))
+      if (length(set)) {
+        V <- root()
+        x <- start + drop(A %*% V %*% crossprod(V, side * (at - start[set])))
+      }
       x <- pmin(pmax(x, lo), hi)
       x[set] <- at
       return(list(x=x, held=set))
@@ -375,14 +444,25 @@
     a <- s * column(p)
     own <- 0
     repeat {
-      r <- if (length(set)) drop(inverse() %*% (side * a[set])) else numeric()
+      r <- numeric()
+      if (length(set)) {
+        V <- root()
+        r <- drop(V %*% crossprod(V, side * a[set]))
+        size <- abs(V) %*% crossprod(abs(V), abs(a[set]))
+        r[abs(r) <= 1e-12 * size] <- 0
+      }
       z <- a - drop(A %*% r)
-      full <- if (s*z[p] > 1e-12 * s*a[p])
+      full <- if (s*z[p] > least[p])
         (if (s > 0) lo[p] - x[p] else x[p] - hi[p]) / (s*z[p]) else Inf
       back <- ifelse(r > 0, nu / r, Inf)
       step <- min(full, back)
-      if (!is.finite(step))
-        stop("no table meets the exact totals, exact subtotals and bounds")
+      if (!is.finite(step)) {
+        # Exact information determines this cell: it can only miss its limit
+        # by rounding.
+        if (over[p] > 1e4*tol[p]) stop(none)
+        tol[p] <- Inf
+        return(.limited(start, lo, hi, tol, column, least))
+      }
       if (is.finite(full)) x <- x + step*z
       nu <- nu - step*r
       own <- own + step
@@ -398,41 +478,59 @@
     nu <- c(nu, own)
     A <- cbind(A, a)
   }
-  stop("the limits of the cells could not be met")
+  stop(none)
 }
 
 # Move the balanced table y to the subtotals b (standard errors s, cells
-# L) and into its limits. om and times: cell variances and covariance.
-# start: first variances of the subtotals; the result does not depend on it.
-.subtotals <- function(y, om, times, L, b, s, lo, hi, reports,
-                       start=s^2) {
+# L) and into its limits. parts: sources of error. start: first variances of
+# the subtotals; the result does not depend on it. Returns also what exact
+# information determines (exact).
+.subtotals <- function(y, parts, L, b, s, lo, hi, reports, start=s^2) {
   w <- abs(y)
   tol <- 1e-10 * pmax(w, 1e-4*max(w))
   gap <- b - drop(L %*% y)
-  VL <- if (length(b)) times(t(L)) else matrix(0, length(y), 0L)
-  G <- L %*% VL
-  # A subtotal that the totals already determine cannot move the table.
-  use <- diag(G) + s^2 > 1e-12 * drop(L %*% om)
+  parts <- .sources(parts, L)
+  total <- function(name) Reduce(`+`, lapply(parts, `[[`, name))
+  # Exact information determines the cells and subtotals without variance:
+  # they cannot move and cannot move the table.
+  cell <- total("cell")
+  use <- total("group") > 0
+  G <- total("G")
+  VL <- total("V")
+  VL[cell == 0, ] <- 0
   cache <- list()
   column <- function(p) {
     key <- as.character(p)
-    if (is.null(cache[[key]]))
-      cache[[key]] <<- drop(times(as.numeric(seq_along(y) == p)))
+    if (is.null(cache[[key]])) {
+      e <- as.numeric(seq_along(y) == p)
+      v <- drop(Reduce(`+`, lapply(parts, function(a) a$times(e))))
+      cache[[key]] <<- ifelse(cell > 0, v, 0)
+    }
     cache[[key]]
   }
+  own <- s > 0
+  missed <- function(x) which(!own & abs(b - drop(L %*% x)) >
+                              1e-6 * pmax(abs(b), drop(L %*% w)))[1L]
   solution <- function(s1) {
     K <- matrix(0, length(y), length(b))
-    if (any(use))
-      K[, use] <- VL[, use, drop=FALSE] %*%
-        .pinv(G[use, use, drop=FALSE] + diag(s1[use], sum(use)), 1e-12)
+    if (any(use)) {
+      # Not .pinv(): this product keeps its digits if some subtotals almost
+      # determine each other.
+      V <- .root(G[use, use, drop=FALSE] + diag(s1[use], sum(use)), 1e-12)
+      K[, use] <- tcrossprod(VL[, use, drop=FALSE] %*% V, V)
+    }
     x <- y + drop(K %*% gap)
-    z <- list(x=x, held=integer())
-    if (any(x < lo - tol | x > hi + tol))
-      z <- .limited(x, lo, hi, tol,
-                    function(p) column(p) - drop(K %*% VL[p, ]))
-    c(z, list(K=K, s1=s1))
+    if (!is.na(missed(x)))
+      stop(sprintf(paste("exact subtotal %d contradicts the totals or the",
+                         "other exact subtotals"), missed(x)))
+    if (any(x < lo - tol | x > hi + tol)) {
+      x <- .limited(x, lo, hi, tol, function(p) column(p) - drop(K %*% VL[p, ]),
+                    ifelse(cell > 0, 1e-10*cell, Inf))$x
+      if (!is.na(missed(x)))
+        stop("no table meets the exact totals, exact subtotals and bounds")
+    }
+    list(x=pmin(pmax(x, lo), hi), K=K, s1=s1)
   }
-  own <- s > 0
   s1 <- start
   for (k in seq_len(300L)) {
     z <- solution(s1)
@@ -442,12 +540,8 @@
     if (k == 300L) stop("the weights of the subtotals did not settle")
     s1 <- if (k > 60L) sqrt(s1*s2) else s2
   }
-  left <- abs(b - drop(L %*% z$x))
-  wrong <- which(!own & left > 1e-6 * pmax(abs(b), drop(L %*% abs(z$x))))
-  if (length(wrong))
-    stop(sprintf(paste("exact subtotal %d contradicts the totals, the other",
-                       "exact subtotals or the bounds"), wrong[1L]))
-  c(z, list(rounds=k))
+  c(z, list(rounds=k, exact=list(cell=cell == 0, line=total("line") == 0,
+                                 group=!use)))
 }
 
 # Limits of the free cells: signs are kept (at least 1e-4 of the size of a
@@ -467,25 +561,21 @@
 # ---- Standard errors -----------------------------------------------------
 
 # Standard errors of cells, totals and subtotals after step 4. K: gain of
-# the subtotals, s1: their variances in the last round.
-.standard_errors <- function(om, cov, extra, L, K, s1, S, B) {
-  free <- om + if (is.null(extra)) 0 else extra$diag
-  V <- cov$totals(om)
-  cell <- cov$diag(om) + if (is.null(extra)) 0 else extra$diag
-  line <- diag(V)
-  group <- numeric(nrow(L))
-  if (nrow(L)) {
-    V1 <- cov$times(om, t(L))
-    if (!is.null(extra)) V1 <- V1 + extra$times(t(L))
-    KQ <- K %*% (L %*% V1 + diag(s1, length(s1)))
-    after <- function(d, k, v, kq) d - 2*rowSums(k*v) + rowSums(kq*k)
-    group <- after(diag(L %*% V1), L %*% K, L %*% V1, L %*% KQ)
-    line <- after(line, B$of(K), B$of(V1), B$of(KQ))
-    cell <- after(cell, K, V1, KQ)
+# the subtotals, s1: their variances in the last round. exact: what exact
+# information determines, it has no error.
+.standard_errors <- function(parts, L, K, s1, B, exact) {
+  parts <- .sources(parts, L)
+  one <- function(name, f) {
+    k <- f(K)
+    v <- drop(k^2 %*% s1)
+    for (p in parts)
+      v <- v + if (!nrow(L)) p[[name]] else
+        .clean(p[[name]] + rowSums(k * (k %*% p$G - 2*f(p$V))), p$size(f))
+    v[exact[[name]]] <- 0
+    sqrt(v)
   }
-  root <- function(v, free) sqrt(ifelse(v > 1e-10*free, v, 0))
-  list(cell=root(cell, free), line=root(line, diag(B$gram(om)) + S),
-       group=root(group, drop(L %*% free)))
+  list(cell=one("cell", identity), line=one("line", B$of),
+       group=one("group", function(x) L %*% x))
 }
 
 # Interval of a given level around the estimates.
@@ -584,8 +674,11 @@
       cbind(x, x)
     })
     if (any(out$fit$replaced)) stop("cannot balance a fit with replaced cells")
-    out$Z <- out$fit$x
     if (is.null(out$prior)) out$prior <- prior
+    # Rounding noise of the fit in cells that are zero there.
+    Z <- out$fit$x
+    Z[abs(Z) <= 1e-12*max(abs(Z))] <- 0
+    out$Z <- Z
     out$notes <- paste(
       "the missing cells were filled in by TMPinvi from the",
       if (given) "older totals" else "new totals",
@@ -684,34 +777,37 @@
   g <- gras(Z, target[row], target[-row], tol, it, cbind(pairs, pairs))
   y <- ifelse(fixed, 0, as.vector(g$x))
   w <- abs(y)
-  x <- y
-  held <- if (is.null(old$open)) integer() else
-          which(as.vector(old$open) & y == 0 & !fixed)
   limits <- .cell_limits(y, ifelse(fixed, 0, lo), ifelse(fixed, 0, hi))
+  x <- pmin(pmax(y, limits$lo), limits$hi)
+  off <- abs(y - x) / pmax(w, 1e-4*max(w), 1e-300)
   cov <- .covariance(w, total, B)
   K <- matrix(0, length(y), k)
   s1 <- s_sub^2
+  exact <- NULL
   rounds <- 0L
-  if (k || any(y < limits$lo | y > limits$hi)) {
+  if (k || any(off > 1e-10)) {
     phi <- learned$phi
     if (is.null(phi)) {
-      if (any(s_sub > 0) || any(s > 0))
+      if (any(s_sub > 0) || (any(s > 0) && (k || any(off > 1e-6))))
         stop(paste("subtotals with standard errors, and subtotals or bounds",
                    "together with uncertain totals, need at least one",
                    "earlier table in history: without it the size of the",
                    "update errors is unknown"))
       phi <- 1
     }
-    om <- phi * w
-    fine <- .subtotals(y, om, function(x) cov$times(om, x), L,
+    fine <- .subtotals(y, list(cov$update(phi*w), cov$totals), L,
                        b_sub - drop(L %*% offset), s_sub, limits$lo,
                        limits$hi, reports)
     x <- fine$x
     K <- fine$K
     s1 <- fine$s1
+    exact <- fine$exact
     rounds <- fine$rounds
-    held <- c(held, fine$held)
   }
+  # Cells at a limit, also those that the older table or the update put there.
+  held <- which(w > 0 & (x <= limits$lo + 1e-6*w | x >= limits$hi - 1e-6*w))
+  if (!is.null(old$open))
+    held <- c(which(as.vector(old$open) & y == 0 & !fixed), held)
   if (length(held))
     old$notes <- c(old$notes, sprintf(paste(
       "%d cell%s at a limit: no standard error there"), length(held),
@@ -721,13 +817,13 @@
   se <- NULL
   if (!is.null(learned$law)) {
     law <- function(w, size) learned$law[1L]*size*w + learned$law[2L]*w^2
-    extra <- NULL
+    parts <- list(cov$update(law(w, size)), cov$totals)
     if (any(old$u > 0)) {
       u <- as.vector(old$u)
       D <- ifelse(u > 0 & z != 0, w / abs(z), 0)
-      extra <- .imputation(w, cov$P, D, u, law(u, learned$size), B)
+      parts[[3L]] <- .imputation(w, cov$P, D, u, law(u, learned$size), B)
     }
-    se <- .standard_errors(law(w, size), cov, extra, L, K, s1, total$S, B)
+    se <- .standard_errors(parts, L, K, s1, B, exact)
     se$cell[held] <- NA
   } else se <- list(cell=rep(NA_real_, nr*nc), line=rep(NA_real_, nr + nc),
                     group=rep(NA_real_, k))
