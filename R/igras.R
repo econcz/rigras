@@ -72,7 +72,7 @@
 #' with them, every cell gets a standard error and an interval. This code
 #' runs only if one of these arguments is given, or with \code{conflict =
 #' "rescale"}. All other calls run the code of version 1.0 and return the
-#' same results.
+#' same tables up to rounding.
 #'
 #' \strong{The four steps.} Tables are written as vectors of their cells,
 #' row by row. The matrix \eqn{B} adds up the cells to the row and column
@@ -441,7 +441,7 @@ igras <- function(b_row, b_col, ival=NULL, ..., i=1L, j=1L,
                   level=0.95) {
   reports <- match.arg(reports)
   conflict <- match.arg(conflict)
-  # Without a new argument the code of version 1.0 runs unchanged.
+  # Without a new argument the code of version 1.0 runs.
   extended <- conflict == "rescale" ||
     !all(vapply(list(a_row, a_col, se_row, se_col, b_sub, se_sub, sub,
                      history), is.null, logical(1L)))
@@ -513,7 +513,9 @@ igras <- function(b_row, b_col, ival=NULL, ..., i=1L, j=1L,
                            postestimation=postestimation, update=update,
                            zero_diagonal=zero_diagonal)
   if (any(fit$replaced)) stop("cannot balance a fit with replaced cells")
+  # Rounding noise of the fit in cells that are zero there.
   seed <- fit$x
+  seed[abs(seed) <= 1e-12*max(abs(seed))] <- 0
   if (!is.null(dimnames(prior))) dimnames(seed) <- dimnames(prior)
   g <- gras(seed, b_row, b_col, gras_tolerance, gras_iterations, limits,
             if (identical(zero_diagonal, "exact")) "exact" else FALSE)

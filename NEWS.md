@@ -3,7 +3,8 @@
 The totals may now be uncertain. `igras()` takes the standard errors of the row
 and column totals, known sums of some cells (subtotals) and earlier tables,
 reconciles them, and returns standard errors and intervals. Calls without the
-new arguments run the code of version 1.0 and return the same results.
+new arguments run the code of version 1.0 and return the same tables up to
+rounding.
 
 The preparation of version 2.0.0 — code, tests and documentation — was assisted
 by Claude (Anthropic), an AI assistant.
@@ -32,6 +33,10 @@ by Claude (Anthropic), an AI assistant.
 ## Changed
 * With the new arguments, bounds are imposed on the final table. Without them
   they are checked after balancing, as before.
+* Values of the first stage of at most `1e-12` times its largest cell are
+  rounding noise and are now set to zero, also in calls without the new
+  arguments. Before, their sign could decide whether a call was solved or
+  stopped with an error.
 
 # rigras 1.0.2
 

@@ -1,5 +1,5 @@
 # Version 2.0: older totals, uncertain totals, subtotals, standard errors.
-# cases.csv is shared by all ports: inputs and results of 27 calls, one value
+# cases.csv is shared by all ports: inputs and results of 28 calls, one value
 # per line (k: earlier table, i: row, j: column).
 
 saved <- local({
@@ -70,6 +70,14 @@ test_that("calls without a new argument are those of version 1.0", {
   g <- do.call(igras, c(s, list(reports="gls", level=.5)))
   expect_identical(g$x, f$x)
   expect_named(g, names(f))
+})
+
+test_that("rounding noise of the first stage is zero", {
+  # Before, its sign decided whether this call was solved.
+  s <- saved$version1_rounding_noise$args
+  f <- do.call(igras, s)
+  expect_identical(as.vector(f$x_seed) == 0, as.vector(s$ival) == 0)
+  expect_identical(as.vector(f$x) == 0, as.vector(s$ival) == 0)
 })
 
 test_that("signs, zeros and exact information are kept", {

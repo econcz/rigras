@@ -266,7 +266,7 @@ weight. The earlier tables show how much such tables change in one step;
 with them, every cell gets a standard error and an interval. This code
 runs only if one of these arguments is given, or with \code{conflict =
 "rescale"}. All other calls run the code of version 1.0 and return the
-same results.
+same tables up to rounding.
 
 \strong{The four steps.} Tables are written as vectors of their cells,
 row by row. The matrix \eqn{B} adds up the cells to the row and column
