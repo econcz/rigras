@@ -482,13 +482,12 @@
 }
 
 # Move the balanced table y to the subtotals b (standard errors s, cells
-# L) and into its limits. parts: sources of error. start: first variances of
-# the subtotals; the result does not depend on it. Returns also what exact
+# L) and into its limits. parts: sources of error. Returns also the gain K of
+# the subtotals, their variances s1, the number of rounds and what exact
 # information determines (exact).
-.subtotals <- function(y, parts, L, b, s, lo, hi, reports, start=s^2) {
+.subtotals <- function(y, parts, L, b, s, lo, hi, reports) {
   w <- abs(y)
   tol <- 1e-10 * pmax(w, 1e-4*max(w))
-  gap <- b - drop(L %*% y)
   parts <- .sources(parts, L)
   total <- function(name) Reduce(`+`, lapply(parts, `[[`, name))
   # Exact information determines the cells and subtotals without variance:
@@ -511,15 +510,19 @@
   own <- s > 0
   missed <- function(x) which(!own & abs(b - drop(L %*% x)) >
                               1e-6 * pmax(abs(b), drop(L %*% w)))[1L]
-  solution <- function(s1) {
+  # Table for subtotals with the variances s1. Those that are far pull it up
+  # (far 1) or down (-1) with the constant force 1.345/s instead.
+  solution <- function(s1, far) {
+    near <- use & far == 0
     K <- matrix(0, length(y), length(b))
-    if (any(use)) {
+    if (any(near)) {
       # Not .pinv(): this product keeps its digits if some subtotals almost
       # determine each other.
-      V <- .root(G[use, use, drop=FALSE] + diag(s1[use], sum(use)), 1e-12)
-      K[, use] <- tcrossprod(VL[, use, drop=FALSE] %*% V, V)
+      V <- .root(G[near, near, drop=FALSE] + diag(s1[near], sum(near)), 1e-12)
+      K[, near] <- tcrossprod(VL[, near, drop=FALSE] %*% V, V)
     }
-    x <- y + drop(K %*% gap)
+    x <- y + drop(VL %*% ifelse(use & far != 0, far * 1.345 / s, 0))
+    x <- x + drop(K %*% (b - drop(L %*% x)))
     if (!is.na(missed(x)))
       stop(sprintf(paste("exact subtotal %d contradicts the totals or the",
                          "other exact subtotals"), missed(x)))
@@ -531,17 +534,41 @@
     }
     list(x=pmin(pmax(x, lo), hi), K=K, s1=s1)
   }
-  s1 <- start
-  for (k in seq_len(300L)) {
-    z <- solution(s1)
-    if (reports == "gls" || !any(own)) break
-    s2 <- pmax(s^2, s * abs(b - drop(L %*% z$x)) / 1.345)
-    if (max(abs(s2 - s1)[own] / s[own]^2) <= 1e-6) break
-    if (k == 300L) stop("the weights of the subtotals did not settle")
-    s1 <- if (k > 60L) sqrt(s1*s2) else s2
+  none <- numeric(length(b))
+  z <- solution(s^2, none)
+  rounds <- 1L
+  if (reports == "huber" && any(own)) {
+    # A subtotal further than 1.345 standard errors from the table is far.
+    # The right ones are found by exchange: all wrong ones at once as long as
+    # their number falls (with three more tries), otherwise only the last
+    # one, which always ends. At the edge a subtotal counts as far first.
+    edge <- 1.345 * s
+    enter <- edge * (1 - 1e-9)
+    far <- none
+    fewest <- Inf
+    repeat {
+      r <- b - drop(L %*% z$x)
+      wrong <- which(ifelse(far == 0, own & abs(r) > enter,
+                            far * r < edge * (1 - 1e-9)))
+      if (!length(wrong)) break
+      if (rounds == 1000L)
+        stop("the weights of the subtotals did not settle")
+      if (length(wrong) < fewest) {
+        fewest <- length(wrong)
+        tries <- 3L
+      } else if (tries > 0L) tries <- tries - 1L else wrong <- max(wrong)
+      back <- wrong[far[wrong] != 0]
+      far[wrong] <- sign(r[wrong])
+      far[back] <- 0
+      enter[back] <- edge[back] * (1 + 1e-9)
+      z <- solution(s^2, far)
+      rounds <- rounds + 1L
+    }
+    # Their variances give the same table and the standard errors.
+    if (any(far != 0)) z <- solution(pmax(s^2, s * abs(r) / 1.345), none)
   }
-  c(z, list(rounds=k, exact=list(cell=cell == 0, line=total("line") == 0,
-                                 group=!use)))
+  c(z, list(rounds=rounds, exact=list(cell=cell == 0,
+                                      line=total("line") == 0, group=!use)))
 }
 
 # Limits of the free cells: signs are kept (at least 1e-4 of the size of a

@@ -1,5 +1,5 @@
 # Version 2.0: older totals, uncertain totals, subtotals, standard errors.
-# cases.csv is shared by all ports: inputs and results of 25 calls, one value
+# cases.csv is shared by all ports: inputs and results of 27 calls, one value
 # per line (k: earlier table, i: row, j: column).
 
 saved <- local({
@@ -172,24 +172,29 @@ test_that("information never increases a standard error under one law", {
   }
 })
 
-test_that("huber weights have one solution", {
-  set.seed(5)
+test_that("huber weights solve their problem", {
+  # A subtotal in the distance r from the table pulls with the force r/s^2,
+  # but at most 1.345/s. The table must follow from these forces, also if
+  # precise subtotals contradict each other.
   B <- .sums(5L, 4L)
-  z <- rexp(20)
-  total <- .totals(z, drop(B$of(z)), rep(.05, 9), c(.01, .02), .1, "error",
-                   1e-10, B)
-  cov <- .covariance(z, total, B)
-  parts <- list(cov$update(.1*z), cov$totals)
-  L <- matrix(as.numeric(runif(80) < .4), 4)
-  b <- drop(L %*% z) * c(1, 1.6, .5, 1.02)
-  s <- .05*b
-  fit <- function(start) .subtotals(z, parts, L, b, s, 1e-4*z, rep(Inf, 20),
-                                    "huber", start)
-  f <- fit(s^2)
-  expect_true(any(f$s1 > s^2))
-  e <- abs(b - drop(L %*% f$x)) / s
-  near(s^2 / f$s1, pmin(1, 1.345/e), 1e-5)
-  for (k in 1:5) near(fit(s^2 * exp(runif(4, 0, 4)))$x, f$x, 1e-5)
+  for (k in 1:40) {
+    set.seed(k)
+    z <- rexp(20)
+    total <- .totals(z, drop(B$of(z)), rep(.05, 9), c(.01, .02), .1, "error",
+                     1e-10, B)
+    cov <- .covariance(z, total, B)
+    parts <- list(cov$update(.1*z), cov$totals)
+    L <- matrix(as.numeric(runif(160) < .4), 8)
+    size <- drop(L %*% z)
+    b <- size * sample(c(.5, 1, 1.02, 1.6), 8, TRUE)
+    s <- 10^-runif(8, 1, 3) * size
+    f <- .subtotals(z, parts, L, b, s, rep(-Inf, 20), rep(Inf, 20), "huber")
+    r <- (b - drop(L %*% f$x)) / s
+    pull <- drop(crossprod(L, pmin(pmax(r, -1.345), 1.345) / s))
+    near(f$x, z + parts[[1L]]$times(pull) + parts[[2L]]$times(pull), 1e-7)
+    near(s^2 / f$s1, pmin(1, 1.345/abs(r)), 1e-7)
+    expect_true(f$rounds > 1L || all(abs(r) < 1.346))
+  }
 })
 
 test_that("limits give the nearest point", {
