@@ -23,7 +23,18 @@ igras(
   zero_diagonal = FALSE,
   gras_tolerance = 1e-10,
   gras_iterations = 1000L,
-  impute = TRUE
+  impute = TRUE,
+  a_row = NULL,
+  a_col = NULL,
+  se_row = NULL,
+  se_col = NULL,
+  b_sub = NULL,
+  se_sub = NULL,
+  sub = NULL,
+  history = NULL,
+  reports = c("huber", "gls"),
+  conflict = c("error", "rescale"),
+  level = 0.95
 )
 
 \method{print}{igras}(x, ...)
@@ -92,6 +103,46 @@ structural. Bounds and \code{zero_diagonal = "exact"} still apply.
 \code{zero_diagonal = TRUE} belong to the first stage and are errors.
 \code{fit} and the fields taken from it are \code{NULL}.}
 
+\item{a_row, a_col}{numeric vectors or \code{NULL}, default =
+\code{NULL}.
+Row and column totals of the older table \code{ival}. They are needed
+if \code{ival} has unknown cells and \code{history} is given. A complete
+\code{ival} has its own totals.}
+
+\item{se_row, se_col}{numeric vectors, single numbers or \code{NULL},
+default = \code{NULL}.
+Standard errors of the new totals \code{b_row} and \code{b_col}, in the
+units of the table. \code{0} or \code{NULL} means exact.}
+
+\item{b_sub, se_sub}{numeric vectors or \code{NULL}, default =
+\code{NULL}.
+Known sums of some cells of the new table (subtotals) and their standard
+errors (one number for all is enough). \code{0} or \code{NULL} means
+exact.}
+
+\item{sub}{numeric or logical matrix or \code{NULL}, default =
+\code{NULL}.
+The cells of each subtotal: one row per subtotal and one column per
+cell, with 1 for the cells that belong to it. The cells are taken row by
+row, as in \code{bounds}.}
+
+\item{history}{list of matrices or \code{NULL}, default = \code{NULL}.
+Earlier complete tables with the same rows and columns, oldest first and
+equally spaced in time; the last one is one step before \code{ival}. The
+last three are used.}
+
+\item{reports}{\code{"huber"} (default) or \code{"gls"}.
+Weights of the uncertain subtotals. With \code{"huber"} a subtotal that
+is far from the rest of the information loses weight; with \code{"gls"}
+the stated standard errors are taken literally.}
+
+\item{conflict}{\code{"error"} (default) or \code{"rescale"}.
+What to do if all totals are exact but their two sums differ. With
+\code{"rescale"} both sums are moved to their mean.}
+
+\item{level}{numeric scalar in (0, 1), default = \code{0.95}.
+Level of the intervals \code{lower} and \code{upper}.}
+
 \item{object, x}{an \code{"igras"} (or \code{"summary.igras"}) object.}
 }
 \value{
@@ -111,6 +162,27 @@ imputation).}
 \code{converged}, \code{check}}{Copies of the fields of \code{fit}
 (\code{NULL} without imputation).}
 }
+If one of the arguments from \code{a_row} to \code{history} is used, or
+\code{conflict = "rescale"}, the list also has
+\describe{
+\item{\code{se}, \code{lower}, \code{upper}}{Standard errors and
+intervals of the cells; \code{NA} for a cell at a limit and without
+earlier tables.}
+\item{\code{reconcile}}{A list. \code{rows}, \code{cols} and
+\code{subtotals} are data frames with the given value, its stated
+standard error, the estimate, its change in stated standard errors,
+its new standard error and its interval; \code{subtotals} also has the
+final weight (1 = as stated). \code{g} is the common growth of the
+totals, \code{tau} the standard deviations of the growth of row and
+column totals, \code{phi} the size of the update errors, \code{a} and
+\code{b} the variance law \code{a|x| + b x^2} of a cell,
+\code{factor} the number by which the stated variances of the totals
+were multiplied, \code{updates} the number of earlier updates used,
+\code{held} the number of cells at a limit, \code{rounds} the number
+of rounds of the weights. \code{notes} lists every fallback.}
+}
+In this case \code{x_seed} is the completed older table, \code{gras} the
+balancing to the reconciled totals and \code{x} the final table.
 The seed and balanced tables inherit the dimension names of the
 processed prior. \code{summary(f, i = 1)} reports block \code{i} of the
 TMPinvi fit and the balancing; \code{print()} shows the balancing.
