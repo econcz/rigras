@@ -241,12 +241,14 @@
 }
 
 # Errors of a GRAS update g of a table that is known (x): errors and sizes
-# relative to the mean size, and leverages.
+# relative to the mean size, and leverages. A cell that fills its row and its
+# column almost alone follows from their totals (leverage 1 but for rounding):
+# it says nothing about the errors.
 .update_errors <- function(g, x, skip, B) {
   w <- abs(as.vector(g))
   m <- mean(w[w > 0])
   h <- w * B$quad(.pinv(B$gram(w), 1e-10))
-  k <- w > 0 & !skip & h < 1 - 1e-12
+  k <- w > 0 & !skip & h < 1 - 1e-8
   u <- as.vector(g) - as.vector(x)
   u[abs(u) <= 1e-12*w] <- 0
   cbind(u=(u / m)[k], r=(w / m)[k], h=h[k])
@@ -889,6 +891,11 @@
     stop("level must be a number between 0 and 1")
   if (!length(b_row) || !length(b_col))
     stop("b_row and b_col must not be empty")
+  # The same values as in the first stage: 1 and 0 count, too.
+  if (!((is.logical(update) || is.numeric(update)) && length(update) == 1L &&
+        update %in% c(0, 1)))
+    stop("update must be TRUE or FALSE")
+  update <- as.logical(update)
   nr <- length(b_row)
   nc <- length(b_col)
   B <- .sums(nr, nc)
