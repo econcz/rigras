@@ -295,8 +295,9 @@ squared), the stated errors are too small for this difference, and
 \eqn{H = B\,\mathrm{diag}(w)\,B'}{H = B diag(w) B'}. The last
 earlier table and the older one show the variances of the
 logarithmic growth of the row totals and of the column totals (the
-squares of \code{tau}, on the diagonal of \eqn{T}) and the size
-\eqn{\phi}{phi} of the errors of an update (\code{phi}). With
+squares of \code{tau}, on the diagonal of \eqn{T}; only totals that
+are positive in both years count) and the size \eqn{\phi}{phi} of the
+errors of an update (\code{phi}). With
 \eqn{V_0 = H T H + \phi H}{V0 = H T H + phi H} and
 \eqn{Q = (V_0 + S)^+}{Q = (V0 + S)^+} the common growth is
 \eqn{g = m'Q b / (m'Q m)} and the reconciled totals are
@@ -351,6 +352,8 @@ If all of them and their standard errors can be trusted,
 \code{conflict = "rescale"} is a convention, not an estimate. If one
 set of totals is better than the other, rough standard errors say
 so.
+\item \emph{A new total is not known:} give a rough value with a very
+large standard error. The total then follows from the other figures.
 \item \emph{There are no earlier tables:} totals with standard errors
 are still reconciled, but the results have no standard errors.
 Subtotals with standard errors need at least one earlier table.
@@ -397,11 +400,12 @@ intervals.
 reliability of their entries, an idea of Stone, Champernowne and Meade
 (1942). IGRAS of Huang, Kobayashi and Tanji (2008) means "Improved GRAS"
 and is a different method. The README
-(\url{https://github.com/econcz/rigras}) has a worked example with its
-output, a Monte Carlo comparison with other methods and the literature.
+(\url{https://github.com/econcz/rigras}) has all rules in detail, a worked
+example with its output, a Monte Carlo comparison with other methods and
+the literature.
 
-Version 2.0.0 of \pkg{rigras} implements the methodology of version
-2.0.0 of the Python package \pkg{pyigras}; the ports return the same
+Version 2.0.2 of \pkg{rigras} implements the methodology of version
+2.0.2 of the Python package \pkg{pyigras}; the ports return the same
 tables up to rounding.
 
 \strong{Applications.} Typical applications are the updating of input-output

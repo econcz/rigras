@@ -1,6 +1,6 @@
 ## Submission
 
-This is an update. Version 2.0.0 accepts totals with standard errors,
+This is an update. Version 2.0.2 accepts totals with standard errors,
 subtotals and earlier tables, and returns standard errors and intervals.
 Calls written for version 1.0 return the same results.
 
