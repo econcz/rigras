@@ -728,13 +728,15 @@
 }
 
 # The first-stage fit without rounding noise: a cell of at most 1e-12 of the
-# largest one is zero, unless its known value (prior) is itself that small.
+# largest one gets its known value (prior), if the fit has not changed it, and
+# is zero otherwise.
 .denoised <- function(x, prior) {
   none <- 1e-12 * max(abs(x))
   noise <- abs(x) <= none
-  if (!is.null(prior))
-    noise <- noise & (is.na(prior) | prior == 0 | abs(prior) > none)
+  if (is.null(prior)) prior <- 0 * x
+  known <- noise & !is.na(prior) & abs(x - prior) <= none
   x[noise] <- 0
+  x[known] <- prior[known]
   x
 }
 

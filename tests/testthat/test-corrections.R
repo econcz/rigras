@@ -1,5 +1,5 @@
 # Corrections of version 2.0.2, and rules that cases.csv does not reach.
-# cases2.csv is shared by all ports: inputs and results of 61 calls, one value
+# cases2.csv is shared by all ports: inputs and results of 67 calls, one value
 # per line (k: earlier table, i: row, j: column).
 
 saved <- local({
@@ -36,7 +36,7 @@ near <- function(a, b, tol, text) {
 }
 
 test_that("more saved cases are reproduced", {
-  expect_length(saved, 61L)
+  expect_length(saved, 67L)
   for (n in names(saved)) {
     s <- saved[[n]]
     # The first stage warns if the lines of a table differ by many orders.
@@ -163,6 +163,87 @@ test_that("unusual inputs of the new arguments are used or explained", {
   }
   stops("need at least one earlier table", history=NULL, b_sub=30, se_sub=1,
         sub=matrix(rep(1:0, c(2L, 14L)), 1L))
+})
+
+test_that("rules of the manual that no saved call reaches", {
+  x <- matrix(c(10, 20, 30, 40, 15, 25, 35, 5, 12, 22, 32, 42, 9, 19, 29, 39),
+              4L)
+  by <- c(.9, 1, 1.1, 1)
+  a <- list(b_row=1.1*rowSums(x), b_col=1.1*colSums(x), ival=x, se_row=1,
+            se_col=1, history=list(x * by))
+  run <- function(...) {
+    b <- list(...)
+    a[names(b)] <- b
+    do.call(igras, a)
+  }
+  stops <- function(text, ...) expect_error(run(...), text, fixed=TRUE)
+  # Bounds of single cells, which are numbered row by row
+  limits <- function(cells, low, high) {
+    b <- matrix(NA_real_, 16L, 2L)
+    b[cells, 1L] <- low
+    b[cells, 2L] <- high
+    b
+  }
+  # A bound of zero on the wrong side of a cell leaves no room for it.
+  y <- x
+  y[2L, 4L] <- -19
+  signs <- list(b_row=1.1*rowSums(y), b_col=1.1*colSums(y), ival=y,
+                history=list(y * by))
+  free <- do.call(run, signs)$x
+  signs$bounds <- limits(c(1L, 8L), c(0, NA), c(NA, 0))
+  expect_equal(do.call(run, signs)$x, free, tolerance=1e-12)
+  for (z in list(limits(8L, 0, NA), limits(1L, NA, 0))) {
+    signs$bounds <- z
+    expect_error(do.call(run, signs), "bounds contradict the sign of a cell")
+  }
+  # Without an earlier table the size of the update errors is unknown: a
+  # subtotal or a bound that changes cells needs exact numbers.
+  need <- "need at least one earlier table"
+  two <- matrix(rep(1:0, c(2L, 14L)), 1L)
+  stops(need, history=NULL, se_row=0, se_col=0, b_sub=30, se_sub=.5, sub=two)
+  stops(need, history=NULL, se_row=.5, se_col=.5, b_sub=30, sub=two)
+  stops(need, history=NULL, se_row=.5, se_col=.5, bounds=limits(1L, NA, 9))
+  f <- run(history=NULL, se_row=0, se_col=0, b_sub=30, sub=two)
+  expect_equal(sum(f$x[1L, 1:2]), 30)
+  f <- run(history=NULL, se_row=.5, se_col=.5, bounds=limits(1L, NA, 90))
+  expect_equal(f$reconcile$held, 0)
+  # A complete row or column must have its older total.
+  part <- x
+  part[c(1L, 3L), 1:2] <- NA
+  f <- run(ival=part, a_row=rowSums(x), a_col=colSums(x))
+  expect_true(all(is.finite(f$x)))
+  stops("a_row and a_col disagree with the known cells of ival", ival=part,
+        a_row=rowSums(x) + c(0, 5, 0, 0), a_col=colSums(x) + c(0, 0, 5, 0))
+  # The units of a table do not matter, also if the totals are rescaled.
+  for (old in list(list(x * by), NULL)) {
+    f <- lapply(c(1, 1e-3), function(k)
+      run(b_row=k*a$b_row, b_col=1.02*k*a$b_col, ival=k*x, se_row=0, se_col=0,
+          history=lapply(old, `*`, k), conflict="rescale")$x / k)
+    expect_equal(f[[2L]], f[[1L]], tolerance=1e-12)
+  }
+  # The balancing step ends at 1e-10, after at most 1000 sweeps, if nothing
+  # else is said.
+  turned <- function(...) run(b_row=colSums(x), b_col=rowSums(x), ...)$x
+  f <- turned()
+  expect_identical(turned(gras_tolerance=1e-10, gras_iterations=1000), f)
+  expect_false(identical(turned(gras_tolerance=1e-6), f))
+  # Cells of one sign cannot add up to zero or to a total of the other sign.
+  only <- c(1, 1, 0, 1)
+  stops("row 3 cannot reach the total 0 with", se_row=only,
+        b_row=a$b_row + a$b_row[3L] * c(0, 0, -1, 1))
+  y <- x * c(1, 1, -1, 1)
+  b <- 1.1 * rowSums(y)
+  stops("row 3 cannot reach the total 0.5 with", se_row=only, ival=y,
+        history=list(y * by), b_row=replace(b, 3L, .5),
+        b_col=1.1*colSums(y) + (.5 - b[3L]) / 4)
+  # The notes count the updates and the cells at a limit.
+  notes <- function(text, ...)
+    expect_match(run(...)$reconcile$notes, text, fixed=TRUE, all=FALSE)
+  notes("rest on 1 earlier update instead of 3")
+  notes("rest on 2 earlier updates instead of 3",
+        history=list(1.02 * x * by, x * by))
+  notes("1 cell is at a limit", bounds=limits(1L, NA, 9))
+  notes("2 cells are at a limit", bounds=limits(c(1L, 11L), NA, c(9, 31)))
 })
 
 test_that("a total that is lost in the rounding of larger ones is named", {
