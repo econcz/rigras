@@ -265,6 +265,17 @@ test_that("a cell given by a total takes its sign from the total", {
   near(f$x_seed, A, 1e-10)
 })
 
+test_that("the printed text is the same in all packages", {
+  text <- capture.output(print(do.call(igras, saved$gross_error_huber$args)))
+  expect_identical(trimws(text[1:4]), c(
+    "iGRAS: older table completed with an earlier table",
+    "Totals: reconciled, largest change 0.748 stated standard errors",
+    paste("Subtotals: 3 (huber), largest change 13.3 stated standard errors,",
+          "smallest weight 0.101"),
+    paste("Learned from 3 earlier updates: tau 0.0602, 0.0147; phi 0.125;",
+          "variance 0.0796|x| + 0.00529 x^2")))
+})
+
 test_that("printing shows the reconciliation and its notes", {
   s <- saved$one_earlier_table$args
   f <- do.call(igras, s)
