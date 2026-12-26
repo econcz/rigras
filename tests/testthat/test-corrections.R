@@ -1,5 +1,5 @@
 # Corrections of version 2.0.2, and rules that cases.csv does not reach.
-# cases2.csv is shared by all ports: inputs and results of 26 calls, one value
+# cases2.csv is shared by all ports: inputs and results of 61 calls, one value
 # per line (k: earlier table, i: row, j: column).
 
 saved <- local({
@@ -36,7 +36,7 @@ near <- function(a, b, tol, text) {
 }
 
 test_that("more saved cases are reproduced", {
-  expect_length(saved, 26L)
+  expect_length(saved, 61L)
   for (n in names(saved)) {
     s <- saved[[n]]
     # The first stage warns if the lines of a table differ by many orders.
@@ -130,6 +130,39 @@ test_that("unusual inputs of the new arguments are used or explained", {
   for (z in c(1e-100, 1e100)) expect_true(all(is.finite(run(se_row=z)$se)))
   for (z in c(1e-101, 1e101))
     stops("se_row must be 0 or between 1e-100 and 1e+100", se_row=z)
+  # With update the known cells of data stay as they are in ival.
+  known <- x
+  known[2L, 3L] <- NA
+  older <- list(ival=known, a_row=rowSums(x), a_col=colSums(x))
+  whole <- do.call(run, older)
+  kept <- do.call(run, c(older, update=TRUE))
+  expect_identical(kept$x, whole$x)
+  expect_identical(whole$data, whole$x)
+  known[2L, 3L] <- whole$x[2L, 3L]
+  expect_identical(kept$data, known)
+  # The messages name the row or the column.
+  none <- x
+  none[3L, ] <- 0
+  stops("row 3 has no free cell but a nonzero exact total", ival=none,
+        history=list(none), se_row=c(1, 1, 0, 1))
+  none <- x
+  none[, 2L] <- 0
+  stops("column 2 has no free cell but a nonzero exact total", ival=none,
+        history=list(none), se_col=c(1, 0, 1, 1))
+  stops("row 3 cannot reach the total", se_row=c(1, 1, 0, 1),
+        b_row=a$b_row + (a$b_row[3L] + 1) * c(0, 0, -1, 1))
+  stops("column 2 cannot reach the total", se_row=0, se_col=c(1, 0, 1, 1),
+        b_col=a$b_col + (a$b_col[2L] + 1) * c(0, -1, 1, 0))
+  none <- x
+  none[2L, 4L] <- 0
+  for (z in list(c(1, NA), c(NA, -1))) {
+    limits <- matrix(NA_real_, 16L, 2L)
+    limits[8L, ] <- z
+    stops("bounds contradict the sign of a cell", ival=none,
+          history=list(none), bounds=limits)
+  }
+  stops("need at least one earlier table", history=NULL, b_sub=30, se_sub=1,
+        sub=matrix(rep(1:0, c(2L, 14L)), 1L))
 })
 
 test_that("a total that is lost in the rounding of larger ones is named", {
