@@ -26,13 +26,13 @@ saved <- local({
   })
 })
 
-near <- function(a, b, tol, text) {
+near <- function(a, b, tol, text, size=1e-3) {
   a <- as.vector(a)
   b <- as.vector(b)
   expect_identical(is.na(a), is.na(b), info=text)
   k <- !is.na(b)
   if (any(k))
-    expect_lte(max(abs(a - b)[k]), tol*max(abs(b[k]), 1e-3), label=text)
+    expect_lte(max(abs(a - b)[k]), tol*max(abs(b[k]), size), label=text)
 }
 
 test_that("more saved cases are reproduced", {
@@ -56,9 +56,12 @@ test_that("more saved cases are reproduced", {
         # The same cells are zero, and very small cells are not lost.
         expect_true(all(abs(w - v) <= .01*abs(v)), label=text)
       } else {
+        # The ends of the intervals are as exact as the standard errors.
         near(if (m %in% c("se", "lower", "upper")) f[[m]] else
              if (length(p) == 2L) f$reconcile[[p[1L]]][[p[2L]]] else
-             f$reconcile[[m]], v, 1e-6, text)
+             f$reconcile[[m]], v, 1e-6, text,
+             if (m %in% c("lower", "upper"))
+               max(s$out$se, 1e-3, na.rm=TRUE) else 1e-3)
       }
     }
   }

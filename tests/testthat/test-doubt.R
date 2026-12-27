@@ -1,0 +1,261 @@
+# Version 2.1: doubt, reports="bounded", the message about subtotals that do
+# not fit, and intervals of the cells cut at the known sign.
+# cases3.csv is shared by all ports: inputs and results of 54 calls, one value
+# per line (k: earlier table, i: row, j: column).
+
+saved <- local({
+  d <- utils::read.csv(test_path("cases3.csv"),
+                       colClasses=c("character", "character", rep("integer", 3),
+                                    "numeric"))
+  table <- function(z) {
+    m <- matrix(NA_real_, max(z$i), max(z$j))
+    m[cbind(z$i, z$j)] <- z$value
+    m
+  }
+  lapply(split(d, factor(d$case, unique(d$case))), function(z) {
+    v <- lapply(split(z, z$name), function(y) if (y$name[1L] == "history")
+      unname(lapply(split(y, y$k), table)) else table(y))
+    result <- grepl("^(out|note)_", names(v))
+    a <- v[!result & !names(v) %in% c("gls", "bounded")]
+    for (n in setdiff(names(a), c("ival", "sub", "history", "bounds")))
+      a[[n]] <- as.vector(a[[n]])
+    for (n in intersect(names(v), c("gls", "bounded"))) a$reports <- n
+    out <- v[result]
+    names(out) <- sub("^out_", "", names(out))
+    list(args=c(a, list(gras_tolerance=1e-12, gras_iterations=20000L)),
+         out=out)
+  })
+})
+
+near <- function(a, b, tol, text) {
+  a <- as.vector(a)
+  b <- as.vector(b)
+  expect_identical(is.na(a), is.na(b), info=text)
+  k <- !is.na(b)
+  if (any(k))
+    expect_lte(max(abs(a - b)[k]), tol*max(abs(b[k]), 1e-3), label=text)
+}
+
+# The numbers of the subtotals in the note with this text, 0 without a note
+named <- function(f, text) {
+  k <- grep(text, f$reconcile$notes, fixed=TRUE, value=TRUE)
+  if (!length(k)) return(0)
+  k <- sub("^.*(for subtotal |above 50%\\): )", "", k)
+  as.numeric(strsplit(sub(":.*$", "", k), ", ", fixed=TRUE)[[1L]])
+}
+far <- function(f) named(f, "disagree more than the standard errors allow")
+doubtful <- function(f) named(f, "doubtful subtotals")
+
+test_that("saved cases of version 2.1 are reproduced", {
+  expect_length(saved, 54L)
+  for (n in names(saved)) {
+    s <- saved[[n]]
+    f <- do.call(igras, s$args)
+    near(f$x, s$out$x, 1e-9, paste(n, "x"))
+    near(f$x_seed, s$out$seed, 1e-9, paste(n, "seed"))
+    expect_identical(far(f), as.vector(s$out$note_far), info=n)
+    expect_identical(doubtful(f), as.vector(s$out$note_doubtful), info=n)
+    for (m in setdiff(names(s$out), c("x", "seed", "note_far",
+                                      "note_doubtful"))) {
+      part <- sub("_.*$", "", m)
+      near(if (m %in% c("se", "lower", "upper")) f[[m]] else
+           if (part %in% c("rows", "cols", "subtotals"))
+             f$reconcile[[part]][[sub("^[a-z]*_", "", m)]] else
+             f$reconcile[[m]], s$out[[m]], 1e-6, paste(n, m))
+    }
+  }
+})
+
+# A 4 x 4 table of 100, one earlier table, and the sum of a block of 2 x 2
+# cells reported once or several times with the standard error se
+hand <- local({
+  A <- matrix(100, 4L, 4L)
+  P <- outer(c(1, -1, 1, -1), c(1, -1, -1, 1)) +
+    outer(c(1, 1, -1, -1), c(1, 1, -1, -1))
+  block <- as.numeric(seq_len(16L) %in% c(1, 2, 5, 6))
+  function(value, se=4, ...)
+    igras(rep(400, 4L), rep(400, 4L), A, history=list(A + 6*P),
+          sub=matrix(block, length(value), 16L, byrow=TRUE), b_sub=value,
+          se_sub=se, ...)
+})
+
+test_that("doubt is the average of its explanations", {
+  # The variances of the sum, before the subtotal is used: that of the
+  # weights from a precise report, that of the errors from a useless one
+  z <- hand(401, 1, reports="gls")$reconcile$subtotals$estimate - 400
+  g <- z / (1 - z)
+  wide <- hand(401, 1e7)$reconcile$subtotals$se^2
+  by_hand <- function(value, se, share) {
+    n <- length(value)
+    d <- value - 400
+    jump <- 99 * (g + 1 / mean(1/se^2))
+    flags <- as.matrix(expand.grid(rep(list(0:1), n + 1L)))
+    # Table and report of the same sum are never both wrong.
+    flags <- flags[flags[, n + 1L] == 0 | !rowSums(flags[, 1:n, drop=FALSE]), ]
+    all <- apply(flags, 1L, function(f) {
+      v <- se^2 + jump * f[1:n]
+      more <- jump * f[n + 1L]
+      S <- g + more + diag(v, n)
+      K <- (g + more) * colSums(solve(S))
+      p <- rep(share, c(n, 1L))
+      c(sum(log(ifelse(f == 1, p, 1 - p))) -
+          (determinant(S)$modulus + sum(d * solve(S, d))) / 2,
+        sum(K * d), (1 - sum(K))^2 * (wide + more) + sum(K^2 * v))
+    })
+    w <- exp(all[1L, ] - max(all[1L, ]))
+    w <- w / sum(w)
+    mean <- sum(w * all[2L, ])
+    list(p=colSums(w * flags), mean=400 + mean,
+         var=sum(w * (all[3L, ] + all[2L, ]^2)) - mean^2)
+  }
+  for (value in list(410, 420, 430, 440, 460, 500, c(430, 430), c(440, 440),
+                     c(440, 400), c(440, 360), c(420, 430, 460)))
+    for (se in list(4, 1, c(2, 5, 9)[seq_along(value)]))
+      for (share in list(c(.02, .02), c(.2, .2), c(.05, .3))) {
+        se <- rep_len(se, length(value))
+        h <- by_hand(value, se, share)
+        f <- hand(value, se, doubt=share)$reconcile$subtotals
+        old <- hand(value, se)$reconcile$subtotals
+        text <- paste(c(value, se, share), collapse=" ")
+        # The table is that of the choice, only the errors change.
+        expect_identical(f$estimate, old$estimate, info=text)
+        near(f$se, sqrt(h$var + (h$mean - old$estimate)^2), 1e-9, text)
+        near(f$p_report, h$p[seq_along(value)], 1e-9, text)
+        near(f$p_table, rep(h$p[length(value) + 1L], length(value)), 1e-9, text)
+      }
+})
+
+test_that("doubt changes only the standard errors", {
+  s <- saved$gross$args
+  f <- do.call(igras, s)
+  s$doubt <- NULL
+  g <- do.call(igras, s)
+  expect_identical(f$x, g$x)
+  expect_null(g$reconcile$doubt)
+  expect_null(g$reconcile$subtotals$p_report)
+  expect_identical(f$reconcile$doubt, c(.02, .02))
+  expect_identical(f$reconcile$subtotals[c("estimate", "change", "weight")],
+                   g$reconcile$subtotals[c("estimate", "change", "weight")])
+  # TRUE, one share and two shares
+  same <- function(...) {
+    a <- c(s, list(...))
+    do.call(igras, a)[c("x", "se", "lower", "upper")]
+  }
+  f <- f[c("x", "se", "lower", "upper")]
+  expect_identical(same(doubt=TRUE), f)
+  expect_identical(same(doubt=.02), f)
+  expect_identical(same(doubt=c(.02, .02)), f)
+  expect_identical(same(doubt=FALSE), same())
+  expect_identical(same(doubt=0), same(doubt=c(0, 0)))
+})
+
+test_that("a prior share of zero rules an explanation out", {
+  f <- hand(500, doubt=c(.05, 0))$reconcile$subtotals
+  expect_identical(f$p_table, 0)
+  expect_gt(f$p_report, .99)
+  f <- hand(500, doubt=c(0, .05))$reconcile$subtotals
+  expect_identical(f$p_report, 0)
+  expect_gt(f$p_table, .99)
+  # Both zero: the option is off.
+  expect_identical(hand(500, doubt=c(0, 0))[-1L], hand(500)[-1L])
+})
+
+test_that("wrong values of doubt and reports are explained", {
+  s <- saved$usual$args
+  for (v in list(NA, "yes", c(TRUE, FALSE), -.1, .6, c(.1, .1, .1), numeric(),
+                 list(.1), c(.1, NA), Inf)) {
+    s$doubt <- v
+    expect_error(do.call(igras, s),
+                 "TRUE, FALSE, or one or two numbers from 0 to 0.5", fixed=TRUE)
+  }
+  s$doubt <- NULL
+  s$reports <- "best"
+  expect_error(do.call(igras, s),
+               "reports must be \"huber\", \"gls\" or \"bounded\"", fixed=TRUE)
+  expect_error(hand(rep(410, 11L), doubt=TRUE),
+               "more than 10 subtotals report the same sum", fixed=TRUE)
+  expect_silent(hand(rep(410, 10L), doubt=TRUE))
+  # Without a subtotal there is nothing to doubt.
+  s <- saved$no_subtotal$args
+  expect_match(do.call(igras, s)$reconcile$notes, "nothing was changed",
+               all=FALSE)
+})
+
+test_that("bounded weights solve their problem", {
+  # The force of a subtotal is at most min(1.345, 1.96 s sqrt(h))/s, where h
+  # is its own element of the inverse of all variances.
+  B <- .sums(5L, 4L)
+  smaller <- 0
+  for (k in 1:40) {
+    set.seed(k)
+    z <- rexp(20)
+    total <- .totals(z, drop(B$of(z)), rep(.05, 9), c(.01, .02), .1, "error",
+                     1e-10, B)
+    cov <- .covariance(z, total, B)
+    parts <- list(cov$update(.1*z), cov$totals)
+    L <- matrix(as.numeric(runif(160) < .4), 8)
+    size <- drop(L %*% z)
+    b <- size * sample(c(.5, 1, 1.02, 1.6), 8, TRUE)
+    s <- 10^-runif(8, 1, 3) * size
+    G <- L %*% (parts[[1L]]$times(t(L)) + parts[[2L]]$times(t(L)))
+    limit <- pmin(1.345, 1.96 * s * sqrt(diag(solve(G + diag(s^2)))))
+    smaller <- smaller + sum(limit < 1.344)
+    om <- .1 * z
+    f <- .subtotals(z, cov$totals$line + cov$update(om)$line, cov$errors(om),
+                    L, b, s, rep(-Inf, 20), rep(Inf, 20), "bounded",
+                    rep(1e-12, 20), rep(1e-6, 20))
+    r <- (b - drop(L %*% f$x)) / s
+    pull <- drop(crossprod(L, pmin(pmax(r, -limit), limit) / s))
+    near(f$x, z + parts[[1L]]$times(pull) + parts[[2L]]$times(pull), 1e-7, "x")
+    near(s^2 / f$s1, pmin(1, limit/abs(r)), 1e-7, "weight")
+  }
+  expect_gt(smaller, 40)
+})
+
+test_that("the message comes at its limit and names the subtotal", {
+  # One subtotal: the limit is d^2/(g + s^2) = 3.84.
+  z <- hand(401, 1, reports="gls")$reconcile$subtotals$estimate - 400
+  edge <- sqrt(3.84 * (z/(1 - z) + 16))
+  expect_identical(far(hand(400 + .999*edge)), 0)
+  expect_identical(far(hand(400 + 1.001*edge)), 1)
+  expect_identical(far(hand(400 - 1.001*edge)), 1)
+  for (v in c("huber", "gls", "bounded"))
+    expect_identical(far(hand(c(400, 480), reports=v)), 2)
+  # An exact subtotal counts, too.
+  expect_identical(far(hand(400 + 1.001*sqrt(3.84*z/(1 - z)), 0)), 1)
+})
+
+test_that("intervals of the cells do not cross a known sign", {
+  # A table that changed a lot since the earlier one has wide intervals.
+  x <- rbind(c(20, 90, -40), c(10, -45, 100), c(-4, 12, 15))
+  change <- rbind(c(.4, 1.6, 1.5), c(1.9, .5, .7), c(1.8, .6, 1.7))
+  f <- igras(1.1*rowSums(x), 1.1*colSums(x), x, history=list(change*x),
+             level=.9)
+  wide <- qnorm(.95) * f$se
+  up <- f$x > 0
+  expect_true(any(f$x < wide & up) && any(-f$x < wide & !up) &&
+                any(abs(f$x) > wide))
+  expect_equal(f$lower[up], pmax(f$x - wide, 0)[up], tolerance=1e-12)
+  expect_equal(f$upper[up], (f$x + wide)[up], tolerance=1e-12)
+  expect_equal(f$lower[!up], (f$x - wide)[!up], tolerance=1e-12)
+  expect_equal(f$upper[!up], pmin(f$x + wide, 0)[!up], tolerance=1e-12)
+  # Totals and subtotals can be of either sign.
+  expect_equal(f$reconcile$rows$upper - f$reconcile$rows$estimate,
+               f$reconcile$rows$estimate - f$reconcile$rows$lower)
+  # The bounds of the user hold as well (row by row, one pair for each cell).
+  bounds <- cbind(as.vector(t(f$x - .5*wide)), as.vector(t(f$x + .7*wide)))
+  g <- igras(1.1*rowSums(x), 1.1*colSums(x), x, history=list(change*x),
+             level=.9, bounds=bounds)
+  expect_equal(g$x, f$x, tolerance=1e-9)
+  expect_equal(g$lower, pmax(f$lower, f$x - .5*wide), tolerance=1e-9)
+  expect_equal(g$upper, pmin(f$upper, f$x + .7*wide), tolerance=1e-9)
+})
+
+test_that("the printed text shows the doubt", {
+  text <- trimws(capture.output(print(hand(440, doubt=TRUE))))
+  expect_identical(text[4L], paste(
+    "Doubt: prior shares 0.02, 0.02; largest probability of a wrong report",
+    "0.485, of a wrong sum of the table 0.485"))
+  expect_false(any(grepl("^Doubt", trimws(capture.output(print(hand(440)))))))
+  expect_match(text, "doubtful subtotals", all=FALSE)
+})

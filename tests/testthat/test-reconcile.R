@@ -67,7 +67,7 @@ test_that("calls without a new argument are those of version 1.0", {
   f <- do.call(igras, s)
   expect_named(f, c("call", "x_seed", "x", "data", "fit", "gras", "full",
                     "model", "replaced", "sweeps", "converged", "check"))
-  g <- do.call(igras, c(s, list(reports="gls", level=.5)))
+  g <- do.call(igras, c(s, list(reports="gls", level=.5, doubt=TRUE)))
   expect_identical(g$x, f$x)
   expect_named(g, names(f))
 })
@@ -178,7 +178,7 @@ test_that("information never increases a standard error under one law", {
     se <- lapply(0:3, function(m) {
       M <- L[seq_len(m), , drop=FALSE]
       f <- step4(y, cov, .1, M, drop(M %*% y) + rnorm(m, 0, .1), rep(.1, m))
-      .standard_errors(parts, M, f$K, f$s1, B, f$exact)
+      .standard_errors(.sources(parts, M), M, f$K, f$s1, B, f$exact)
     })
     for (m in 1:3) {
       expect_true(all(se[[m+1]]$cell <= se[[m]]$cell + 1e-9))

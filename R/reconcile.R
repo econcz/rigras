@@ -2,6 +2,7 @@
 #
 # igras() comes here only if one of the new arguments is used. The four
 # steps are separate functions: .older(), .totals(), gras(), .subtotals().
+# The argument doubt has its own file, doubt.R.
 # All of them work on the whole table, one vector entry per cell (column by
 # column). The weight of a cell is its size w = |y|; zero and fixed cells
 # have weight 0 and drop out, and the signs of the cells cancel.
@@ -717,7 +718,8 @@
 # the table as independent ones. A limit that is missed by at most tol counts
 # as met; a cell that exact information determines may miss it by slack.
 # Returns also the gain K of the subtotals, their variances s1, the number of
-# rounds and what exact information determines (exact).
+# rounds, what exact information determines (exact), and the subtotal that fits
+# least (worst; 0 if the table and the subtotals agree within their errors).
 .subtotals <- function(y, lines, errors, L, b, s, lo, hi, reports, tol,
                        slack) {
   none <- "no table meets the exact totals, exact subtotals and bounds"
@@ -733,14 +735,14 @@
   missed <- function(x) which(s == 0 & abs(b - drop(L %*% x)) >
                               1e-6 * pmax(abs(b), drop(L %*% w)))[1L]
   # Table for subtotals with the standard errors v. Those that are far pull it
-  # up (far 1) or down (-1) with the constant force 1.345/s instead. The limits
+  # up (far 1) or down (-1) with the constant force limit/s instead. The limits
   # follow by the dual active-set method of Goldfarb and Idnani (1983): the
   # cell that misses its limit most is pulled there; a cell at a limit that
   # loses its force on the way is let go.
   solution <- function(v, far) {
     near <- which(use & far == 0)
     pulls <- which(use & far != 0)
-    f <- (far * 1.345 / s)[pulls]
+    f <- (far * limit / s)[pulls]
     held <- integer()
     side <- nu <- numeric()
     H <- A[, held, drop=FALSE]
@@ -842,14 +844,34 @@
     list(x=x, r=r, near=near, W=first$W, s1=v^2)
   }
   far <- numeric(k)
+  limit <- rep(1.345, k)
   z <- solution(s, far)
   rounds <- 1L
-  if (reports == "huber" && any(s > 0)) {
-    # A subtotal further than 1.345 standard errors from the table is far.
-    # The right ones are found by exchange: all wrong ones at once as long as
+  # Y Y' is the inverse of the covariance matrix of the gaps. Do the subtotals
+  # fit the table? The squares of their m independent combinations have the sum
+  # Q, with the mean m. fit: gap of a subtotal, given all others, in standard
+  # errors.
+  near <- z$near
+  Y <- z$W$Y
+  own <- sqrt(rowSums(Y^2))
+  part <- drop(crossprod(Y, gap[near]))
+  alone <- s > 0 & !use
+  fit <- ifelse(alone, gap / s, 0)
+  Q <- sum(part^2) + sum(fit^2)
+  m <- ncol(Y) + sum(alone)
+  fit[near] <- ifelse(own > 0, drop(Y %*% part) / own, 0)
+  worst <- if (Q > 3.84*m) .first(abs(fit), 1e-9*max(abs(fit))) else 0L
+  if (reports == "bounded") {
+    # The pull of a subtotal is at most that of a gap of 1.96 standard errors.
+    limit[near] <- pmin(1.345, 1.96*s[near]*own)
+    limit[s == 0] <- 1.345
+  }
+  if (reports != "gls" && any(s > 0)) {
+    # A subtotal further than limit standard errors from the table is far. The
+    # right ones are found by exchange: all wrong ones at once as long as
     # their number falls (with three more tries), otherwise only the last
     # one, which always ends. At the edge a subtotal counts as far first.
-    edge <- 1.345 * s
+    edge <- limit * s
     enter <- edge * (1 - 1e-9)
     fewest <- Inf
     repeat {
@@ -871,11 +893,11 @@
       rounds <- rounds + 1L
     }
     # Their variances give the same table and the standard errors.
-    if (any(far != 0)) z <- solution(sqrt(pmax(s^2, s*abs(r)/1.345)), 0*far)
+    if (any(far != 0)) z <- solution(sqrt(pmax(s^2, s*abs(r)/limit)), 0*far)
   }
   K <- matrix(0, length(y), k)
   if (length(z$near)) K[, z$near] <- tcrossprod(change(z$W$Q), z$W$Y)
-  list(x=z$x, K=K, s1=z$s1, rounds=rounds,
+  list(x=z$x, K=K, s1=z$s1, rounds=rounds, worst=worst,
        exact=list(cell=!errors$free, line=lines == 0, group=!use))
 }
 
@@ -895,11 +917,10 @@
 
 # ---- Standard errors -----------------------------------------------------
 
-# Standard errors of cells, totals and subtotals after step 4. K: gain of
-# the subtotals, s1: their variances in the last round. exact: what exact
-# information determines, it has no error.
+# Standard errors of cells, totals and subtotals after step 4. parts: result of
+# .sources(), K: gain of the subtotals, s1: their variances in the last round.
+# exact: what exact information determines, it has no error.
 .standard_errors <- function(parts, L, K, s1, B, exact) {
-  parts <- .sources(parts, L)
   one <- function(name, f) {
     k <- f(K)
     v <- drop(k^2 %*% s1)
@@ -922,13 +943,15 @@
 
 # ---- Inputs, order of the steps and result -------------------------------
 
-# A setting: the first of the two choices is the default. Only full words
-# count, as in the other languages.
+# A setting: the first of the choices is the default. Only full words count, as
+# in the other languages.
 .choice <- function(x, choices, name) {
   if (is.null(x) || identical(x, choices)) return(choices[1L])
-  if (!is.character(x) || length(x) != 1L || !x %in% choices)
-    stop(sprintf("%s must be \"%s\" or \"%s\"", name, choices[1L],
-                 choices[2L]))
+  if (!is.character(x) || length(x) != 1L || !x %in% choices) {
+    n <- length(choices)
+    stop(sprintf("%s must be %s or \"%s\"", name,
+                 paste0("\"", choices[-n], "\"", collapse=", "), choices[n]))
+  }
   x
 }
 
@@ -1092,7 +1115,7 @@
 .reconcile <- function(call, b_row, b_col, ival, seed_fit, bounds_of, solver,
                        hooked, impute, update, zero_diagonal, tol, it,
                        a_row, a_col, se_row, se_col, b_sub, se_sub, sub,
-                       history, reports, conflict, level) {
+                       history, reports, conflict, level, doubt) {
   .controls(0, 0, tol, it)
   if (!is.numeric(level) || !isTRUE(level > 0 && level < 1))
     stop("level must be a number between 0 and 1")
@@ -1117,13 +1140,13 @@
 
   old <- .older(ival, a_row, a_col, history, b, seed_fit, bounds_of, solver,
                 hooked, impute, update, zero_diagonal, tol, it, B)
-  .newer(call, old, b, s, b_sub, s_sub, L, reports, conflict, level, update,
-         tol, it, B)
+  .newer(call, old, b, s, b_sub, s_sub, L, reports, conflict, level, doubt,
+         update, tol, it, B)
 }
 
 # Steps 2 to 4 and the standard errors. old: result of .older().
 .newer <- function(call, old, b, s, b_sub, s_sub, L, reports, conflict, level,
-                   update, tol, it, B) {
+                   doubt, update, tol, it, B) {
   row <- B$rows
   nr <- length(row)
   nc <- length(b) - nr
@@ -1170,9 +1193,11 @@
   s1 <- s_sub^2
   exact <- NULL
   rounds <- 0L
+  notes <- character()
   if (fine) {
     phi <- learned$phi
-    if (is.null(phi) || is.na(phi)) {
+    judged <- !is.null(phi) && !is.na(phi)
+    if (!judged) {
       if (any(s_sub > 0) || (any(s > 0) && (k || any(off > 1e4*small))))
         stop(sprintf(paste("subtotals with standard errors, and subtotals or",
                            "bounds together with uncertain totals, need %s:",
@@ -1187,10 +1212,19 @@
     # may miss its limit only as far as GRAS may miss the total.
     slack <- ifelse(s > 0, Inf,
                     10 * max(tol, 1e-10) * pmax(1, abs(target), most))
-    fine <- .subtotals(y, cov$totals$line + cov$update(phi*w)$line,
-                       cov$errors(phi*w), L, b_sub - drop(L %*% offset),
-                       s_sub, limits$lo, limits$hi, reports, small,
-                       pmin(1e4*small, both(slack)))
+    line <- cov$totals$line + cov$update(phi*w)$line
+    errors <- cov$errors(phi*w)
+    step4 <- function(b, s, reports)
+      .subtotals(y, line, errors, L, b, s, limits$lo, limits$hi, reports,
+                 small, pmin(1e4*small, both(slack)))
+    given <- b_sub - drop(L %*% offset)
+    fine <- step4(given, s_sub, reports)
+    if (judged && fine$worst)
+      notes <- sprintf(paste(
+        "subtotals and updated table disagree more than the standard errors",
+        "allow, most of all for subtotal %d: a subtotal or a total may be",
+        "wrong, standard errors may be too small, or the cells have really",
+        "changed"), fine$worst)
     x <- fine$x
     K <- fine$K
     s1 <- fine$s1
@@ -1207,7 +1241,7 @@
       if (length(held) > 1L) "s are" else " is"))
 
   size <- if (any(w > 0)) mean(w[w > 0]) else 0
-  se <- NULL
+  parts <- list()
   if (!is.null(learned$law)) {
     law <- function(w, size) learned$law[1L]*size*w + learned$law[2L]*w^2
     parts <- list(cov$update(law(w, size)), cov$totals)
@@ -1216,7 +1250,22 @@
       D <- ifelse(u > 0 & z != 0, w / abs(z), 0)
       parts[[3L]] <- .imputation(w, cov$P, D, u, law(u, learned$size), B)
     }
-    se <- .standard_errors(parts, L, K, s1, B, exact)
+    parts <- .sources(parts, L)
+  }
+  wrong <- NULL
+  if (any(doubt > 0) && any(s_sub > 0)) {
+    wrong <- .doubt(y, errors, L, given, s_sub, doubt, parts, step4)
+    p <- which(wrong$report + wrong$table > 0.5)
+    if (length(p))
+      notes <- c(notes, paste("doubtful subtotals (report or table wrong with",
+                              "a probability above 50%):",
+                              paste(p, collapse=", ")))
+  } else if (any(doubt > 0))
+    notes <- c(notes, paste("doubt: there is no subtotal with a standard",
+                            "error, nothing was changed"))
+  if (length(parts)) {
+    se <- if (is.null(wrong)) .standard_errors(parts, L, K, s1, B, exact) else
+      .doubt_errors(parts, L, wrong, s_sub, x, w, B, exact)
     se$cell[held] <- NA
   } else se <- list(cell=rep(NA_real_, nr*nc), line=rep(NA_real_, nr + nc),
                     group=rep(NA_real_, k))
@@ -1231,6 +1280,9 @@
     data[is.na(data)] <- x[is.na(data)]
   }
   ci <- .interval(x, shape(se$cell), level)
+  # The sign of a cell is known, and so are the bounds of the user.
+  ci$lower <- pmax(ci$lower, ifelse(x > 0, pmax(lo, 0), lo))
+  ci$upper <- pmin(ci$upper, ifelse(x < 0, pmin(hi, 0), hi))
   lines <- function(given, s, estimate, se, names) {
     i <- .interval(estimate, se, level)
     data.frame(given=given, se_given=s, estimate=estimate,
@@ -1244,6 +1296,10 @@
   groups <- lines(as.double(b_sub), s_sub, drop(L %*% as.vector(x)), se$group,
                   names(b_sub))
   groups$weight <- ifelse(s_sub > 0, s_sub^2 / s1, 1)
+  if (any(doubt > 0)) {
+    groups$p_report <- if (is.null(wrong)) numeric(k) else wrong$report
+    groups$p_table <- if (is.null(wrong)) numeric(k) else wrong$table
+  }
   fields <- c("full", "model", "replaced", "sweeps", "converged", "check")
   copies <- if (!is.null(old$fit)) old$fit[fields] else
             structure(vector("list", length(fields)), names=fields)
@@ -1259,8 +1315,9 @@
            phi=if (is.null(learned)) NA_real_ else learned$phi,
            a=coef[1L], b=coef[2L], factor=total$factor,
            updates=if (is.null(learned)) 0L else learned$updates,
-           held=length(held), rounds=rounds, reports=reports, level=level,
-           route=old$route, notes=c(old$notes, total$notes)))),
+           held=length(held), rounds=rounds, reports=reports,
+           doubt=if (any(doubt > 0)) doubt, level=level, route=old$route,
+           notes=c(old$notes, total$notes, notes)))),
     class="igras")
 }
 
@@ -1279,6 +1336,11 @@
                       "errors, smallest weight %s\n"), nrow(r$subtotals),
                 r$reports, f(most(r$subtotals$change)),
                 f(min(r$subtotals$weight))))
+  if (!is.null(r$doubt))
+    cat(sprintf(paste("Doubt: prior shares %s; largest probability of a wrong",
+                      "report %s, of a wrong sum of the table %s\n"),
+                f(r$doubt), f(most(r$subtotals$p_report)),
+                f(most(r$subtotals$p_table))))
   if (r$updates)
     cat(sprintf(paste("Learned from %d earlier update%s: tau %s; phi %s;",
                       "variance %s|x| + %s x^2\n"), r$updates,
