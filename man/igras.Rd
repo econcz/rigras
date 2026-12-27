@@ -177,12 +177,13 @@ standard error, the estimate, its change in stated standard errors,
 its new standard error and its interval; \code{subtotals} also has the
 final weight (1 = as stated). \code{g} is the common growth of the
 totals, \code{tau} the standard deviations of the growth of row and
-column totals, \code{phi} the size of the update errors, \code{a} and
-\code{b} the variance law \code{a|x| + b x^2} of a cell,
-\code{factor} the number by which the stated variances of the totals
-were multiplied, \code{updates} the number of earlier updates used,
-\code{held} the number of cells at a limit, \code{rounds} the number
-of rounds of the weights. \code{notes} lists every fallback.}
+column totals, \code{phi} the size of the update errors (\code{NA} if
+it is unknown), \code{a} and \code{b} the variance law
+\code{a|x| + b x^2} of a cell, \code{factor} the number by which the
+stated variances of the totals were multiplied, \code{updates} the
+number of earlier updates used, \code{held} the number of cells at a
+limit, \code{rounds} the number of rounds of the weights.
+\code{notes} lists every fallback.}
 }
 In this case \code{x_seed} is the completed older table, \code{gras} the
 balancing to the reconciled totals and \code{x} the final table.
@@ -441,9 +442,9 @@ errors are approximate, because the final weights are treated as
 known, and the errors of the subtotals must be independent.
 \item \strong{Cells at a limit.} They have no standard error.
 \item \strong{Earlier tables.} They must be complete and equally spaced
-in time, the last one one step before \code{ival}. If it predicts the
-older table exactly, \eqn{a = b = 0} and the standard errors come
-only from the totals and subtotals.
+in time, the last one one step before \code{ival}. If none of the
+earlier updates has an error, \eqn{a = b = 0} and the standard errors
+come only from the totals and subtotals.
 \item \strong{Signs and zeros.} Those of the older table do not change.
 }
 }
