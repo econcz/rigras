@@ -1,6 +1,6 @@
 # Version 2.1: doubt, reports="bounded", the message about subtotals that do
 # not fit, and intervals of the cells cut at the known sign.
-# cases3.csv is shared by all ports: inputs and results of 54 calls, one value
+# cases3.csv is shared by all ports: inputs and results of 71 calls, one value
 # per line (k: earlier table, i: row, j: column).
 
 saved <- local({
@@ -36,18 +36,21 @@ near <- function(a, b, tol, text) {
     expect_lte(max(abs(a - b)[k]), tol*max(abs(b[k]), 1e-3), label=text)
 }
 
-# The numbers of the subtotals in the note with this text, 0 without a note
+# The numbers of the subtotals in the note with this text, 0 without a note. A
+# note has to name a subtotal: there is no subtotal 0.
 named <- function(f, text) {
   k <- grep(text, f$reconcile$notes, fixed=TRUE, value=TRUE)
   if (!length(k)) return(0)
   k <- sub("^.*(for subtotal |above 50%\\): )", "", k)
-  as.numeric(strsplit(sub(":.*$", "", k), ", ", fixed=TRUE)[[1L]])
+  k <- as.numeric(strsplit(sub(":.*$", "", k), ", ", fixed=TRUE)[[1L]])
+  stopifnot(k > 0)
+  k
 }
 far <- function(f) named(f, "disagree more than the standard errors allow")
 doubtful <- function(f) named(f, "doubtful subtotals")
 
 test_that("saved cases of version 2.1 are reproduced", {
-  expect_length(saved, 54L)
+  expect_length(saved, 71L)
   for (n in names(saved)) {
     s <- saved[[n]]
     f <- do.call(igras, s$args)
@@ -162,7 +165,7 @@ test_that("a prior share of zero rules an explanation out", {
 
 test_that("wrong values of doubt and reports are explained", {
   s <- saved$usual$args
-  for (v in list(NA, "yes", c(TRUE, FALSE), -.1, .6, c(.1, .1, .1), numeric(),
+  for (v in list(NA, "yes", c(TRUE, FALSE), -.1, .51, c(.1, .1, .1), numeric(),
                  list(.1), c(.1, NA), Inf)) {
     s$doubt <- v
     expect_error(do.call(igras, s),
@@ -175,10 +178,24 @@ test_that("wrong values of doubt and reports are explained", {
   expect_error(hand(rep(410, 11L), doubt=TRUE),
                "more than 10 subtotals report the same sum", fixed=TRUE)
   expect_silent(hand(rep(410, 10L), doubt=TRUE))
-  # Without a subtotal there is nothing to doubt.
-  s <- saved$no_subtotal$args
-  expect_match(do.call(igras, s)$reconcile$notes, "nothing was changed",
-               all=FALSE)
+  # ... also beside the reports of other sums
+  s <- saved$usual$args
+  k <- c(rep(1L, 11L), 2:3)
+  s$sub <- s$sub[k, ]
+  s$b_sub <- s$b_sub[k]
+  s$se_sub <- s$se_sub[k]
+  expect_error(do.call(igras, s),
+               "more than 10 subtotals report the same sum", fixed=TRUE)
+  # The largest share that is allowed
+  expect_identical(hand(410, doubt=.5)$reconcile$doubt, c(.5, .5))
+  # Without an uncertain subtotal there is nothing to doubt.
+  for (n in c("no_subtotal", "only_exact")) {
+    s <- saved[[n]]$args
+    s$doubt <- c(.05, 0)
+    f <- do.call(igras, s)$reconcile
+    expect_match(f$notes, "nothing was changed", all=FALSE, info=n)
+    expect_identical(f$doubt, c(.05, 0), info=n)
+  }
 })
 
 test_that("bounded weights solve their problem", {

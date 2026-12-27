@@ -22,7 +22,7 @@ by Claude (Anthropic), an AI assistant.
 * Documentation: the method of `doubt`, how to get standard errors from past
   revisions, and what the standard errors mean if the new table is several years
   away.
-* Tests: 54 more calls with saved results, and results calculated by hand.
+* Tests: 71 more calls with saved results, and results calculated by hand.
 
 ## Changed
 * The interval of a cell no longer crosses zero or a bound, because the sign of
