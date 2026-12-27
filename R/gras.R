@@ -95,8 +95,8 @@
 #' singletons may be resolved directly, but only if every sign and both
 #' sets of margins then match exactly.
 #'
-#' Version 2.0.2 of \pkg{rigras} implements the methodology of version
-#' 2.0.2 of the Python package \pkg{pyigras}; the ports return the same
+#' Version 2.1.0 of \pkg{rigras} implements the methodology of version
+#' 2.1.0 of the Python package \pkg{pyigras}; the ports return the same
 #' tables up to rounding.
 #'
 #' @param seed numeric matrix.
@@ -373,10 +373,42 @@ gras <- function(seed, b_row, b_col, tolerance=1e-10, iterations=1000L,
   hi
 }
 
+# Sums of the rows, rounded exactly, for all rows at once. TwoSum gives the
+# rounding error e of every addition exactly. These errors are added up in the
+# same way (low), and only the errors f of this second sum are added up with
+# rounding (rest). If all f are 0, hi + low is the exact sum, and it is rounded
+# once. Otherwise what is missing is known up to off. Rounding keeps the order:
+# if both ends give the same number, the exact sum gives it, too. All other rows
+# are left to .fsum().
+.row_sums <- function(x) {
+  hi <- low <- rest <- size <- numeric(nrow(x))
+  for (j in seq_len(ncol(x))) {
+    b <- x[, j]
+    s <- hi + b
+    z <- s - hi
+    e <- (hi - (s - z)) + (b - z)
+    hi <- s
+    s <- low + e
+    z <- s - low
+    f <- (low - (s - z)) + (e - z)
+    low <- s
+    rest <- rest + f
+    size <- size + abs(f)
+  }
+  s <- hi + low
+  z <- s - hi
+  rest <- ((hi - (s - z)) + (low - z)) + rest
+  off <- 2^-51 * (ncol(x)*size + abs(rest)*(size > 0))
+  value <- s + (rest - off)
+  for (i in which(!((value == s + (rest + off)) %in% TRUE)))
+    value[i] <- .fsum(x[i, ])
+  value
+}
+
 .margins <- function(x, targets=NULL) {
   # Include the target before rounding the sum, also for fixed cells.
   if (!is.null(targets)) x <- cbind(x, -targets)
-  vapply(seq_len(nrow(x)), function(i) .fsum(x[i, ]), numeric(1L))
+  .row_sums(x)
 }
 
 # Dekker's split gives the exact product as hi + lo. Scale by powers of
