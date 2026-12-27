@@ -32,9 +32,10 @@ igras(
   se_sub = NULL,
   sub = NULL,
   history = NULL,
-  reports = c("huber", "gls"),
+  reports = c("huber", "gls", "bounded"),
   conflict = c("error", "rescale"),
-  level = 0.95
+  level = 0.95,
+  doubt = FALSE
 )
 
 \method{print}{igras}(x, ...)
@@ -134,10 +135,12 @@ Earlier complete tables with the same rows and columns, oldest first and
 equally spaced in time; the last one is one step before \code{ival}. The
 last three are used.}
 
-\item{reports}{\code{"huber"} (default) or \code{"gls"}.
+\item{reports}{\code{"huber"} (default), \code{"gls"} or
+\code{"bounded"}.
 Weights of the uncertain subtotals. With \code{"huber"} a subtotal that
 is far from the rest of the information loses weight; with \code{"gls"}
-the stated standard errors are taken literally.}
+the stated standard errors are taken literally. \code{"bounded"} (version
+2.1) also limits the pull of very precise subtotals.}
 
 \item{conflict}{\code{"error"} (default) or \code{"rescale"}.
 What to do if all totals are exact but their two sums differ. With
@@ -145,6 +148,15 @@ What to do if all totals are exact but their two sums differ. With
 
 \item{level}{numeric scalar in (0, 1), default = \code{0.95}.
 Level of the intervals \code{lower} and \code{upper}.}
+
+\item{doubt}{logical scalar, or one or two numbers from 0 to 0.5, default =
+\code{FALSE}.
+If \code{TRUE}, the standard errors also cover the doubt whether a
+subtotal or the updated table is wrong where the two are far apart
+(version 2.1, see \strong{Doubtful subtotals}); the table does not
+change. The prior probabilities of a wrong report and of a wrong sum of
+the table are 0.02 and 0.02. Two numbers replace them, one number
+replaces both. 0 means that this figure is never wrong.}
 
 \item{object, x}{an \code{"igras"} (or \code{"summary.igras"}) object.}
 }
@@ -175,15 +187,19 @@ earlier tables.}
 \code{subtotals} are data frames with the given value, its stated
 standard error, the estimate, its change in stated standard errors,
 its new standard error and its interval; \code{subtotals} also has the
-final weight (1 = as stated). \code{g} is the common growth of the
+final weight (1 = as stated) and, with \code{doubt}, the probabilities
+\code{p_report} and \code{p_table} that the report or the sum of the
+table is wrong. \code{g} is the common growth of the
 totals, \code{tau} the standard deviations of the growth of row and
 column totals, \code{phi} the size of the update errors (\code{NA} if
 it is unknown), \code{a} and \code{b} the variance law
 \code{a|x| + b x^2} of a cell, \code{factor} the number by which the
 stated variances of the totals were multiplied, \code{updates} the
 number of earlier updates used, \code{held} the number of cells at a
-limit, \code{rounds} the number of rounds of the weights.
-\code{notes} lists every fallback.}
+limit, \code{rounds} the number of rounds of the weights and
+\code{doubt} the two prior probabilities (\code{NULL} if this option is
+off). \code{notes} lists every fallback and the subtotals that do not
+fit.}
 }
 In this case \code{x_seed} is the completed older table, \code{gras} the
 balancing to the reconciled totals and \code{x} the final table.
@@ -323,10 +339,24 @@ cell keeps its sign, and \code{bounds} are imposed.
 
 With \code{reports = "huber"} the variance \eqn{u^2} of a subtotal
 at the distance \eqn{e} from the final table is replaced by
-\eqn{u^2 \max(1, |e| / (1.345 u))}{u^2 max(1, |e| / (1.345 u))}
-(Huber, 1964), so that its pull no longer grows with the distance.
-With \code{reports = "gls"} the stated standard errors are taken
-literally. Exact subtotals are met exactly.
+\eqn{u^2 \max(1, |e| / (k u))}{u^2 max(1, |e| / (k u))} with
+\eqn{k = 1.345} (Huber, 1964), so that its pull no longer grows with the
+distance. With \code{reports = "bounded"} (version 2.1) a subtotal that
+is more precise than the updated table has the smaller constant
+\eqn{k = \min(1.345, 1.96\,u \sqrt{p})}{k = min(1.345, 1.96 u sqrt(p))},
+where \eqn{p} is its diagonal element of
+\eqn{P = (L V L' + U)^+}{P = (L V L' + U)^+}. The pull of a single
+subtotal then grows only up to a distance of 1.96 joint standard errors
+of the report and the updated table. With \code{reports = "gls"} the
+stated standard errors are taken literally. Exact subtotals are met
+exactly.
+
+If the subtotals contradict the updated table more than all standard
+errors allow, a note names the subtotal that is farthest from it. The
+limit is \eqn{d' P d > 3.84\,m}{d' P d > 3.84 m} with \eqn{d = c - L y}
+and \eqn{m} independent subtotals. The note cannot tell whether a
+subtotal or a total is wrong, whether standard errors are too small, or
+whether the cells have really changed.
 }
 
 \strong{Standard errors and intervals.} The error of an updated cell of
@@ -337,18 +367,50 @@ totals and compared with the truth. The errors of the completed cells,
 of the totals and of the common growth are added; the subtotals then
 reduce the variance by the formulas of step 4. \code{lower} and
 \code{upper} are the estimate minus and plus 1.96 standard errors for
-\code{level = 0.95}. A cell at a limit has no standard error, and
-without earlier tables there are none at all.
+\code{level = 0.95}. The interval of a cell ends at zero or at a bound if
+it would cross it, because the sign of the cell is known. A cell at a limit
+has no standard error, and without earlier tables there are none at all.
+
+\strong{Doubtful subtotals (version 2.1).} If a subtotal is far from the
+updated table, one of the two figures is probably wrong, and one report
+alone does not show which one. The standard errors of step 4 do not cover
+this doubt. With \code{doubt = TRUE} three explanations are weighed for
+every sum: both figures are as good as their standard errors say; a report
+is wrong; the updated table is wrong there, because the cells have really
+changed. A wrong figure has one more error with the variance
+\eqn{99 (v + u^2)}, where \eqn{v} is the variance of the updated sum and
+\eqn{u^2} the harmonic mean of the variances of its reports. The prior
+probability is 0.02 for a wrong report and 0.02 for a wrong sum of the
+table, as in a model of Taplin and Raftery (1994). All subtotals are judged
+together, so that two reports of one sum can support each other.
+
+The table does not change. The new variance is the variance of the average
+of all explanations plus the squared distance of this average from the
+table. \code{p_report} and \code{p_table} are the probabilities that the
+report or the sum of the table is wrong. If nothing is unusual, the
+standard errors change little. If a report is far away, they become much
+larger: this is a warning, and a person should look at the report. In a
+simulation with subtotals wrong by 50\%, the 95\% intervals of these sums
+contained the true sum in 83\% of the cases (46\% without \code{doubt}); if
+the cells had really changed by 50\%, in 82\% (39\%); if nothing was unusual,
+in 96\% (94\%).
 
 \strong{Which setting to use.}
 \itemize{
 \item \emph{Standard errors of the totals are known, at least
 roughly:} give \code{se_row} and \code{se_col} (one number for all
 rows or columns is enough) and, if possible, \code{history}.
+\item \emph{Only past revisions of a figure are known:} the 90\% quantile
+of the absolute revisions divided by 1.645 is a usable standard error.
+A revision is the distance between two editions and not from the truth,
+so this is a lower limit, and with few revisions it is uncertain.
 \item \emph{Some subtotals are doubtful:} keep \code{reports =
-    "huber"}. The final \code{weight} shows which subtotals do not fit.
-If all of them and their standard errors can be trusted,
-\code{"gls"} takes them literally.
+    "huber"}. The final \code{weight} and the notes show which subtotals
+do not fit; \code{doubt = TRUE} also corrects the standard errors.
+\code{"bounded"} is a choice for precise subtotals if wrong reports
+are more likely than real changes of the cells. If all subtotals and
+their standard errors can be trusted, \code{"gls"} takes them
+literally.
 \item \emph{The totals disagree and no standard errors are known:}
 \code{conflict = "rescale"} is a convention, not an estimate. If one
 set of totals is better than the other, rough standard errors say
@@ -405,8 +467,8 @@ and is a different method. The README
 example with its output, a Monte Carlo comparison with other methods and
 the literature.
 
-Version 2.0.2 of \pkg{rigras} implements the methodology of version
-2.0.2 of the Python package \pkg{pyigras}; the ports return the same
+Version 2.1.0 of \pkg{rigras} implements the methodology of version
+2.1.0 of the Python package \pkg{pyigras}; the ports return the same
 tables up to rounding.
 
 \strong{Applications.} Typical applications are the updating of input-output
@@ -440,11 +502,25 @@ known variances.
 subtotals. \code{"huber"} is less so, but not immune; its standard
 errors are approximate, because the final weights are treated as
 known, and the errors of the subtotals must be independent.
+\code{"bounded"} limits the harm of a precise wrong subtotal further,
+but a right one that shows a real change of the cells loses weight in
+the same way, and it does not help where two subtotals contradict each
+other. A subtotal with the standard error 0 has no limit.
+\item \strong{Doubt.} \code{doubt} does not make the table more exact.
+It does not see a wrong subtotal near the updated table, it believes
+two subtotals with the same mistake, and its probabilities are rough.
 \item \strong{Cells at a limit.} They have no standard error.
 \item \strong{Earlier tables.} They must be complete and equally spaced
 in time, the last one one step before \code{ival}. If none of the
 earlier updates has an error, \eqn{a = b = 0} and the standard errors
 come only from the totals and subtotals.
+\item \strong{Length of the update.} The standard errors are meant for a
+new table that is about as far from the older one as the earlier tables
+are from each other. In a test with yearly tables the 95\% intervals of
+the cells held in 91\% of the cases for a new table three years away and
+in 86\% for five years. Earlier tables as far apart as the new one did
+not help: the intervals held in 97 to 98\% of the cases, but they were
+two to three times as wide, and the table did not become more exact.
 \item \strong{Signs and zeros.} Those of the older table do not change.
 }
 }
@@ -505,6 +581,10 @@ Annals of Mathematical Statistics}, \emph{35}(1), 73--101.
 Stone, R., Champernowne, D. G., & Meade, J. E. (1942). The Precision of
 National Income Estimates. \emph{The Review of Economic Studies},
 \emph{9}(2), 111--125. \doi{10.2307/2967664}
+
+Taplin, R. H., & Raftery, A. E. (1994). Analysis of Agricultural Field
+Trials in the Presence of Outliers and Fertility Jumps. \emph{Biometrics},
+\emph{50}(3), 764--781. \doi{10.2307/2532790}
 
 Temurshoev, U., Miller, R. E., & Bouwmeester, M. C. (2013). A Note on the
 GRAS Method. \emph{Economic Systems Research}, \emph{25}(3), 361--367.

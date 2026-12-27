@@ -1,3 +1,35 @@
+# rigras 2.1.0
+
+Version 2.1.0 adds two options for subtotals that may be wrong, and a note that
+names a subtotal that does not fit. The default settings are the same: calls
+without the new options return the same tables and the same standard errors as
+version 2.0.2. Only some intervals are shorter, because they now end at zero or
+at a bound.
+
+The preparation of version 2.1.0 — code, tests and documentation — was assisted
+by Claude (Anthropic), an AI assistant.
+
+## Added
+* `doubt`: standard errors that also cover the doubt whether a subtotal or the
+  updated table is wrong where the two are far apart. The table does not change.
+  `subtotals` gets the probabilities `p_report` and `p_table`, and a note names
+  the subtotals for which they add up to more than 50%. The option is off by
+  default.
+* `reports = "bounded"`: the pull of a subtotal that is more precise than the
+  updated table is limited more strictly than with `reports = "huber"`.
+* A note if the subtotals contradict the updated table more than all standard
+  errors allow. It names the subtotal that is farthest from the table.
+* Documentation: the method of `doubt`, how to get standard errors from past
+  revisions, and what the standard errors mean if the new table is several years
+  away.
+* Tests: 54 more calls with saved results, and results calculated by hand.
+
+## Changed
+* The interval of a cell no longer crosses zero or a bound, because the sign of
+  the cell is known. The standard errors are the same.
+* The exact sums of the balancing are calculated for all rows at once. The
+  results are the same; large tables need less time.
+
 # rigras 2.0.2
 
 Version 2.0.2 corrects errors that further tests of version 2.0.0 have found.
