@@ -152,6 +152,14 @@ test_that("order of lines and units do not matter", {
   near(g$se / 1000, f$se)
 })
 
+# Step 4 alone, for the errors phi*w of the update
+step4 <- function(y, cov, phi, L, b, s, lo=rep(-Inf, 20), hi=rep(Inf, 20),
+                  reports="gls") {
+  om <- phi * abs(y)
+  .subtotals(y, cov$totals$line + cov$update(om)$line, cov$errors(om), L, b, s,
+             lo, hi, reports, rep(1e-12, 20), rep(1e-6, 20))
+}
+
 test_that("information never increases a standard error under one law", {
   # With a|x| + b x^2 and b = 0 the law of the standard errors is that of
   # the weights; then an additional subtotal cannot do harm.
@@ -169,8 +177,7 @@ test_that("information never increases a standard error under one law", {
     L[, 1] <- 1
     se <- lapply(0:3, function(m) {
       M <- L[seq_len(m), , drop=FALSE]
-      f <- .subtotals(y, parts, M, drop(M %*% y) + rnorm(m, 0, .1),
-                      rep(.1, m), rep(-Inf, 20), rep(Inf, 20), "gls")
+      f <- step4(y, cov, .1, M, drop(M %*% y) + rnorm(m, 0, .1), rep(.1, m))
       .standard_errors(parts, M, f$K, f$s1, B, f$exact)
     })
     for (m in 1:3) {
@@ -196,7 +203,7 @@ test_that("huber weights solve their problem", {
     size <- drop(L %*% z)
     b <- size * sample(c(.5, 1, 1.02, 1.6), 8, TRUE)
     s <- 10^-runif(8, 1, 3) * size
-    f <- .subtotals(z, parts, L, b, s, rep(-Inf, 20), rep(Inf, 20), "huber")
+    f <- step4(z, cov, .1, L, b, s, reports="huber")
     r <- (b - drop(L %*% f$x)) / s
     pull <- drop(crossprod(L, pmin(pmax(r, -1.345), 1.345) / s))
     near(f$x, z + parts[[1L]]$times(pull) + parts[[2L]]$times(pull), 1e-7)
@@ -206,24 +213,33 @@ test_that("huber weights solve their problem", {
 })
 
 test_that("limits give the nearest point", {
-  set.seed(6)
+  B <- .sums(5L, 4L)
+  none <- matrix(0, 0L, 20L)
   for (k in 1:30) {
-    A <- matrix(rnorm(64), 8)
-    V <- crossprod(A)
-    x0 <- rnorm(8)
-    lo <- rep(-.3, 8)
-    hi <- rep(.4, 8)
-    f <- .limited(x0, lo, hi, rep(1e-12, 8), function(p) V[, p],
-                  1e-10*diag(V))
+    set.seed(k)
+    z <- rexp(20) + .1
+    b <- drop(B$of(z))
+    total <- .totals(z, b, rep(.05, 9), c(.01, .02), .1, "error", 1e-10, B)
+    cov <- .covariance(z, total, B)
+    V <- cov$update(.1*z)$times(diag(20)) + cov$totals$times(diag(20))
+    lo <- z - .1 * rexp(20) + .05
+    hi <- z + .1 * rexp(20) + .05
+    f <- step4(z, cov, .1, none, numeric(), numeric(), lo, hi)
     expect_true(all(f$x >= lo - 1e-9 & f$x <= hi + 1e-9))
-    # x = x0 + V nu with nu > 0 at lower, < 0 at upper limits, 0 elsewhere
-    nu <- solve(V, f$x - x0)
-    expect_lte(max(abs(nu[-f$held]), 0), 1e-6*max(abs(nu), 1))
-    expect_true(all(nu[f$held] * ifelse(f$x[f$held] < 0, 1, -1) > 0))
+    # x = z + V nu with nu > 0 at lower, < 0 at upper limits, 0 elsewhere
+    nu <- solve(V, f$x - z)
+    low <- f$x <= lo + 1e-9
+    high <- f$x >= hi - 1e-9
+    expect_true(any(low) || any(high))
+    expect_lte(max(abs(nu[!low & !high]), 0), 1e-6*max(abs(nu)))
+    expect_true(all(nu[low] > 0) && all(nu[high] < 0))
   }
-  expect_error(.limited(c(0, 0), c(1, 1), c(2, 2), rep(1e-12, 2),
-                        function(p) c(1, -1) * c(1, -1)[p], rep(1e-10, 2)),
-               "no table meets")
+  # Two cells of a column with an exact total cannot both become larger.
+  total <- .totals(z, b, rep(0, 9), c(.01, .02), .1, "error", 1e-10, B)
+  more <- z + c(1, 1, rep(-Inf, 18))
+  more[3:5] <- z[3:5] - .1
+  expect_error(step4(z, .covariance(z, total, B), .1, none, numeric(),
+                     numeric(), more), "no table meets")
 })
 
 test_that("wrong inputs are explained", {

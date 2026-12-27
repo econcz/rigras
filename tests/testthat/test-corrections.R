@@ -1,5 +1,5 @@
 # Corrections of version 2.0.2, and rules that cases.csv does not reach.
-# cases2.csv is shared by all ports: inputs and results of 69 calls, one value
+# cases2.csv is shared by all ports: inputs and results of 88 calls, one value
 # per line (k: earlier table, i: row, j: column).
 
 saved <- local({
@@ -36,13 +36,15 @@ near <- function(a, b, tol, text) {
 }
 
 test_that("more saved cases are reproduced", {
-  expect_length(saved, 69L)
+  expect_length(saved, 88L)
   for (n in names(saved)) {
     s <- saved[[n]]
     # The first stage warns if the lines of a table differ by many orders.
+    # There must be no other warning.
     f <- withCallingHandlers(do.call(igras, s$args), warning=function(w)
       if (grepl("differ in scale", conditionMessage(w), fixed=TRUE))
-        invokeRestart("muffleWarning"))
+        invokeRestart("muffleWarning") else
+        stop("unexpected warning: ", conditionMessage(w)))
     expect_identical(is.null(f$reconcile), startsWith(n, "version1"))
     for (m in names(s$out)) {
       text <- paste(n, m)
@@ -221,6 +223,10 @@ test_that("rules of the manual that no saved call reaches", {
           history=lapply(old, `*`, k), conflict="rescale")$x / k)
     expect_equal(f[[2L]], f[[1L]], tolerance=1e-12)
   }
+  f <- lapply(c(1, 1e-3), function(k)
+    run(b_row=k*a$b_row, b_col=1.02*k*a$b_col, ival=k*part, se_row=0, se_col=0,
+        history=NULL, conflict="rescale")$x / k)
+  expect_equal(f[[2L]], f[[1L]], tolerance=1e-6)
   # The balancing step ends at 1e-10, after at most 1000 sweeps, if nothing
   # else is said.
   turned <- function(...) run(b_row=colSums(x), b_col=rowSums(x), ...)$x
@@ -244,6 +250,36 @@ test_that("rules of the manual that no saved call reaches", {
         history=list(1.02 * x * by, x * by))
   notes("1 cell is at a limit", bounds=limits(1L, NA, 9))
   notes("2 cells are at a limit", bounds=limits(c(1L, 11L), NA, c(9, 31)))
+})
+
+test_that("very precise information: rules that no saved case can hold", {
+  # A cell that exact totals determine can miss its limit only by rounding.
+  # Then it is put there, and the total is missed by as much.
+  cell <- function(low) igras(1, 1, matrix(1), se_row=0, bounds=cbind(low, NA))
+  expect_equal(cell(1 + 5e-10)$x[1L], 1 + 5e-10, tolerance=1e-13)
+  expect_error(cell(1 + 5e-7),
+               "no table meets the exact totals, exact subtotals and bounds")
+  # If no cell of the older table is known, the update before it tells the size
+  # of the errors; without one it is unknown.
+  before <- matrix(c(8, 12, 12, 8), 2L)
+  blind <- function(...)
+    igras(c(20, 20), c(20, 20), matrix(NA_real_, 2L, 2L), a_row=c(20, 20),
+          a_col=c(20, 20), history=list(before, ...))$reconcile
+  expect_equal(blind(matrix(10, 2L, 2L))$phi, .4)
+  f <- blind()
+  expect_true(is.na(f$phi))
+  expect_match(f$notes, "phi is unknown", fixed=TRUE, all=FALSE)
+  expect_error(igras(c(20, 20), c(20, 20), matrix(NA_real_, 2L, 2L),
+                     a_row=c(20, 20), a_col=c(20, 20), history=list(before),
+                     b_sub=12, se_sub=.1, sub=matrix(c(1, 0, 0, 0), 1L)),
+               "need a known older cell or one more earlier table", fixed=TRUE)
+  expect_match(blind(before)$notes,
+               paste("an earlier table predicts the next one without error:",
+                     "phi was set to its lower limit"), fixed=TRUE, all=FALSE)
+  # The interval of a level next to 1 is finite.
+  f <- igras(c(20, 20), c(20, 20), matrix(10, 2L, 2L), history=list(before),
+             level=1 - 2^-53)
+  expect_equal((f$upper - f$x) / f$se, matrix(-qnorm(2^-54), 2L, 2L))
 })
 
 test_that("a total that is lost in the rounding of larger ones is named", {
