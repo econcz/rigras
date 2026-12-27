@@ -50,7 +50,7 @@ by Claude (Anthropic), an AI assistant.
 * Documentation: all rules of the method in detail, among them those that were
   missing: which totals count for their growth (only those that are positive in
   both years), how the variance law is fitted, and the smallest size of a cell.
-* Tests: 88 more calls with saved results, the balancing alone, and unusual
+* Tests: 97 more calls with saved results, the balancing alone, and unusual
   inputs.
 
 # rigras 2.0.0

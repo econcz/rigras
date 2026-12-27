@@ -1,5 +1,5 @@
 # Corrections of version 2.0.2, and rules that cases.csv does not reach.
-# cases2.csv is shared by all ports: inputs and results of 88 calls, one value
+# cases2.csv is shared by all ports: inputs and results of 97 calls, one value
 # per line (k: earlier table, i: row, j: column).
 
 saved <- local({
@@ -36,7 +36,7 @@ near <- function(a, b, tol, text) {
 }
 
 test_that("more saved cases are reproduced", {
-  expect_length(saved, 88L)
+  expect_length(saved, 97L)
   for (n in names(saved)) {
     s <- saved[[n]]
     # The first stage warns if the lines of a table differ by many orders.
@@ -72,6 +72,9 @@ test_that("gras() judges every line by its own total and free cells", {
                  "misses its target")
   x[2L] <- -999.5
   expect_silent(gras(x, 1, c(1000, -999.5), tolerance=.01))
+  # The warning names the line, here the first column.
+  expect_warning(gras(matrix(c(1e-20, 2e-20), 1L), 3e-20, c(4e-21, 2.6e-20)),
+                 "column 1 misses its target")
   # Fixed cells do not count in the tolerance of their row and column.
   x <- matrix(c(1e6, 3, 4, -1e6, 6, 5, 5.5, 7, 8), 3L, byrow=TRUE)
   r <- c(1e6 + 7.5, -1e6 + 11, 20.5)
@@ -248,6 +251,33 @@ test_that("rules of the manual that no saved call reaches", {
   notes("rest on 1 earlier update instead of 3")
   notes("rest on 2 earlier updates instead of 3",
         history=list(1.02 * x * by, x * by))
+  # Three are enough, and a table of zeros has no errors to learn from.
+  f <- run(history=list(x, 1.02 * x * by, x * by))$reconcile
+  expect_equal(f$updates, 3)
+  expect_false(any(grepl("instead of 3", f$notes, fixed=TRUE)))
+  zero <- matrix(0, 2L, 2L)
+  f <- igras(c(0, 0), c(0, 0), zero, history=list(zero))$reconcile
+  expect_identical(f$phi, 0)
+  expect_identical(f$notes,
+                   "no earlier update can be judged: no standard errors")
+  # The first column is called column 1.
+  small <- matrix(c(1, 3, 2, 4), 2L)
+  expect_error(igras(c(3, 3), c(-1, 7), small, history=list(small)),
+               "column 1 cannot reach the total -1", fixed=TRUE)
+  # Grand totals of zero have no sign to compare.
+  same <- function(row, col, x)
+    expect_error(igras(row, col, x, se_row=.1, se_col=.1, history=list(x)),
+                 paste("the grand totals of the older table and of the new",
+                       "totals must have the same sign"), fixed=TRUE)
+  same(c(1, -1), c(2, -2), matrix(c(3, 1, -1, 2), 2L))
+  same(c(2, 3), c(3, 2), matrix(c(3, 1, -1, -3), 2L))
+  # Totals that differ by less than the tolerance of GRAS are not rescaled.
+  rescaled <- function(gap)
+    any(grepl("(rescaled to their mean)", fixed=TRUE,
+              igras(c(4, 96), c(4, 96 + gap), matrix(c(NA, 3, 3, 93), 2L),
+                    conflict="rescale")$reconcile$notes))
+  expect_false(rescaled(5e-9))
+  expect_true(rescaled(2e-8))
   notes("1 cell is at a limit", bounds=limits(1L, NA, 9))
   notes("2 cells are at a limit", bounds=limits(c(1L, 11L), NA, c(9, 31)))
 })
