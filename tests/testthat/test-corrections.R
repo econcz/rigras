@@ -1,5 +1,5 @@
 # Corrections of version 2.0.2, and rules that cases.csv does not reach.
-# cases2.csv is shared by all ports: inputs and results of 67 calls, one value
+# cases2.csv is shared by all ports: inputs and results of 69 calls, one value
 # per line (k: earlier table, i: row, j: column).
 
 saved <- local({
@@ -36,7 +36,7 @@ near <- function(a, b, tol, text) {
 }
 
 test_that("more saved cases are reproduced", {
-  expect_length(saved, 67L)
+  expect_length(saved, 69L)
   for (n in names(saved)) {
     s <- saved[[n]]
     # The first stage warns if the lines of a table differ by many orders.

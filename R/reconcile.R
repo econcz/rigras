@@ -90,12 +90,13 @@
 # is y and not m, which can be larger by many orders. N: separate blocks of
 # missing cells, see .parts(); in each of them the totals d of the rows and of
 # the columns agree. The gap of a line is compared with its size: a small line
-# must not be lost beside a large one. slack: what a line may miss because its
-# total or its known cells are rounded.
-.nonnegative <- function(q, u, sg, d, N, B, slack=0) {
+# must not be lost beside a large one. whole: size of the lines with their
+# known cells; a line may miss 1e-6 of it, because its total or its known cells
+# are rounded.
+.nonnegative <- function(q, u, sg, d, N, B, whole=0) {
   line <- rowSums(abs(N)) > 0
   size <- pmax(abs(d), drop(B$of(q)))
-  limit <- pmax(1e-8 * max(size), slack)
+  limit <- pmax(1e-8 * max(size), 1e-6 * whole)
   # Takes the difference between the rows and the columns of each part (the
   # columns of M) out of v, most of it from the large lines.
   even <- function(v, M) {
@@ -167,10 +168,12 @@
     stop(paste("the missing cells cannot meet the totals a_row and a_col",
                "with the signs of the last earlier table; supply a cell",
                "that changed its sign"))
-  # Rounding noise in cells that are zero: small beside the values that the
-  # cell has passed through and beside both of its lines.
-  none <- pmin(1e-10*terms,
-               1e-12 * as.vector(outer(size[B$rows], size[-B$rows], pmin)))
+  # Rounding noise in cells that are zero: small beside both of their lines
+  # (with the known cells) and beside the start value of the cell or the values
+  # that it has passed through.
+  whole <- pmax(whole, size)
+  none <- pmin(pmax(1e-10*terms, 1e-6*q),
+               1e-12 * as.vector(outer(whole[B$rows], whole[-B$rows], pmin)))
   ifelse(best > none, best, 0)
 }
 
@@ -224,8 +227,7 @@
     stop("a_row and a_col disagree with the known cells of ival")
   if (any(miss)) {
     d <- d - abs(d) * drop(N %*% (gap / ifelse(rest > 0, rest, 1)))
-    A <- A + sg * .nonnegative(q, u, sg, ifelse(full, 0, d), N, B,
-                               1e-6*size)
+    A <- A + sg * .nonnegative(q, u, sg, ifelse(full, 0, d), N, B, size)
   }
   list(Z=A, u=u, open=miss)
 }
