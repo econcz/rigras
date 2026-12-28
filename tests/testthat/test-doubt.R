@@ -1,6 +1,6 @@
 # Version 2.1: doubt, reports="bounded", the message about subtotals that do
 # not fit, and intervals of the cells cut at the known sign.
-# cases3.csv is shared by all ports: inputs and results of 97 calls, one value
+# cases3.csv is shared by all ports: inputs and results of 108 calls, one value
 # per line (k: earlier table, i: row, j: column).
 
 saved <- local({
@@ -52,7 +52,7 @@ approximate <- function(f)
   any(grepl("too many subtotals depend on each other", f$reconcile$notes))
 
 test_that("saved cases of version 2.1 are reproduced", {
-  expect_length(saved, 97L)
+  expect_length(saved, 108L)
   for (n in names(saved)) {
     s <- saved[[n]]
     f <- do.call(igras, s$args)
@@ -94,17 +94,25 @@ test_that("doubt is the average of its explanations", {
   by_hand <- function(value, se, share) {
     n <- length(value)
     d <- value - 400
-    jump <- 99 * (g + 1 / mean(1/se^2))
+    # Variances of the errors of wrong figures: usually a difference of ten
+    # standard errors, beyond that the whole distance
+    h <- 1 / mean(1/se^2)
+    far <- pmax(0, d^2 - 100 * (g + se^2))
+    wrong <- 99 * (g + h) + far
+    jump <- 99 * (g + h) + max(far)
+    # Prior odds. Reports that are more than ten times less precise than the
+    # table say little about it.
+    odds <- rep(share / (1 - share), c(n, 1L))
+    odds[n + 1L] <- odds[n + 1L] * min(1, 10 * sqrt(g / h))^4
     flags <- as.matrix(expand.grid(rep(list(0:1), n + 1L)))
     # Table and report of the same sum are never both wrong.
     flags <- flags[flags[, n + 1L] == 0 | !rowSums(flags[, 1:n, drop=FALSE]), ]
     all <- apply(flags, 1L, function(f) {
-      v <- se^2 + jump * f[1:n]
+      v <- se^2 + wrong * f[1:n]
       more <- jump * f[n + 1L]
       S <- g + more + diag(v, n)
       K <- (g + more) * colSums(solve(S))
-      p <- rep(share, c(n, 1L))
-      c(sum(log(ifelse(f == 1, p, 1 - p))) -
+      c(sum(log(odds[f == 1])) -
           (determinant(S)$modulus + sum(d * solve(S, d))) / 2,
         sum(K * d), (1 - sum(K))^2 * (wide + more) + sum(K^2 * v))
     })
@@ -115,8 +123,10 @@ test_that("doubt is the average of its explanations", {
          var=sum(w * (all[3L, ] + all[2L, ]^2)) - mean^2)
   }
   for (value in list(410, 420, 430, 440, 460, 500, c(430, 430), c(440, 440),
-                     c(440, 400), c(440, 360), c(420, 430, 460)))
-    for (se in list(4, 1, c(2, 5, 9)[seq_along(value)]))
+                     c(440, 400), c(440, 360), c(420, 430, 460), 1e4,
+                     c(4e5, 403), c(403, 4e4, 398)))
+    for (se in list(4, 1, c(2, 5, 9)[seq_along(value)], 150, 1e3,
+                    c(1e5, 4, 2)[seq_along(value)]))
       for (share in list(c(.02, .02), c(.2, .2), c(.05, .3))) {
         se <- rep_len(se, length(value))
         h <- by_hand(value, se, share)
@@ -125,7 +135,10 @@ test_that("doubt is the average of its explanations", {
         text <- paste(c(value, se, share), collapse=" ")
         # The table is that of the choice, only the errors change.
         expect_identical(f$estimate, old$estimate, info=text)
-        near(f$se, sqrt(h$var + (h$mean - old$estimate)^2), 1e-9, text)
+        # Every cell keeps 1/10,000 of its size, so the sum is at most
+        # 800 - 4*0.01.
+        mean <- min(h$mean, 799.96)
+        near(f$se, sqrt(h$var + (mean - old$estimate)^2), 1e-9, text)
         near(f$p_report, h$p[seq_along(value)], 1e-9, text)
         near(f$p_table, rep(h$p[length(value) + 1L], length(value)), 1e-9, text)
       }
@@ -198,6 +211,50 @@ test_that("wrong values of doubt and reports are explained", {
     f <- do.call(igras, s)$reconcile
     expect_match(f$notes, "nothing was changed", all=FALSE, info=n)
     expect_identical(f$doubt, c(.05, 0), info=n)
+  }
+})
+
+test_that("a wrong unit does not make other figures doubtful", {
+  for (method in c("huber", "gls", "bounded")) {
+    right <- hand(403, reports=method, doubt=TRUE)$reconcile$subtotals
+    for (u in c(10, 100, 1e3, 1e6, 1e12)) {
+      f <- hand(c(400*u, 403), reports=method, doubt=TRUE)$reconcile$subtotals
+      text <- paste(method, u)
+      expect_gt(f$p_report[1L], .97)
+      expect_lt(f$p_report[2L], .005)
+      expect_lt(f$p_table[1L], .005)
+      if (method == "huber") expect_lt(f$se[1L], 1.6*right$se)
+    }
+  }
+  # Alone it can be the report or the table, and the error has its size.
+  for (value in c(1e4, 1e8, 1e18, 1e92)) {
+    f <- hand(value, doubt=TRUE)$reconcile$subtotals
+    near(c(f$p_report, f$p_table), c(.5, .5), 1e-3, value)
+    near(f$se/value, .5, .05, value)
+  }
+  A <- matrix(100, 3L, 3L)
+  old <- A
+  old[1:2, 1:2] <- c(108, 92, 92, 108)
+  f <- function(value, se, ...)
+    igras(rep(300, 3L), rep(300, 3L), A, history=list(old),
+          sub=diag(9L)[c(1L, 5L), ], b_sub=value, se_sub=se, ...)
+  # So far away that no digit of the other figures is left
+  expect_error(f(c(1e16, 104), c(1, 0), reports="gls"),
+               paste("subtotal 1 is too far from the table to be used: check",
+                     "its value and its unit"), fixed=TRUE)
+  expect_error(f(c(1e140, 104), c(2, 0), doubt=TRUE),
+               paste("doubt: subtotal 1 is too far from the table, check its",
+                     "value and its unit"), fixed=TRUE)
+  expect_equal(f(c(1e140, 104), c(2, 0))$x[2L, 2L], 104)
+})
+
+test_that("a report that says little changes little", {
+  alone <- hand(410, 1e7)$reconcile$subtotals$se
+  for (se in c(1e3, 1e5, 1e9)) for (value in c(300, 410, 1000)) {
+    f <- hand(value, se, doubt=TRUE)$reconcile$subtotals
+    text <- paste(value, se)
+    expect_lt(f$p_table, 1e-6)
+    near(f$se, alone, 1e-3, text)
   }
 })
 

@@ -4,12 +4,20 @@
 # A sum of cells with uncertain subtotals has several figures: its reports and
 # the value of the table after step 3 (given the exact subtotals). Each of them
 # can be wrong, with a small prior probability. A wrong figure has one more
-# error; its variance is 99 times that of the difference between report and
-# table, g + s^2. Each figure has a flag, 1 if it is wrong. Reports of the same
-# sum share the flag of the table. A report and the value of the table are not
-# wrong at the same time, so a sum with one report has three states. A pattern
-# is a state for every sum. It leads to a table as in step 4, and the result is
-# the mean of these tables, weighted by the probabilities of the patterns.
+# error. Its variance is 99 times that of the difference between report and
+# table, g + s^2, so that a difference of ten standard errors is a usual one. If
+# the difference is even larger, the error has its size.
+#
+# A report that says little cannot show that the table is wrong. If the standard
+# error of the reports is more than ten times that of the table, sqrt(g), the
+# prior odds of a wrong value of the table fall with the fourth power of this
+# ratio. So a report that says nothing changes nothing.
+#
+# Each figure has a flag, 1 if it is wrong. Reports of the same sum share the
+# flag of the table. A report and the value of the table are not wrong at the
+# same time, so a sum with one report has three states. A pattern is a state for
+# every sum. It leads to a table as in step 4, and the result is the mean of
+# these tables, weighted by the probabilities of the patterns.
 #
 # Y Y' is the inverse of the covariance matrix of the gaps of the subtotals if
 # all figures are right, and K the gain. C shows what the errors of the flags
@@ -43,10 +51,11 @@
   w / sum(w)
 }
 
-# Flags and states. G: covariance matrix of the sums, s: standard errors of the
-# reports, Y: their rows of Y.
-.doubt_model <- function(G, s, Y, share) {
-  m <- length(s)
+# Flags and states. G: covariance matrix of the sums, f: standard errors of the
+# reports in this calculation, Y: their rows of Y, d: their distances from the
+# table, s: their stated standard errors.
+.doubt_model <- function(G, f, Y, share, d, s) {
+  m <- length(f)
   g <- diag(G)
   # The same sum, or sums that exact information ties together
   same <- abs(G) > (1 - 1e-9)*sqrt(outer(g, g))
@@ -56,15 +65,21 @@
   if (max(tabulate(sum)) > 10L)
     stop(paste("doubt: more than 10 subtotals report the same sum of cells,",
                "or sums that exact totals and subtotals tie together"))
-  # Additional standard error of a wrong figure: the same for the reports of a
-  # sum and for its value in the table
-  more <- sqrt(99*g*(1 + 1/stats::ave(g/s^2, sum)))
+  # Additional standard errors of a wrong report (more) and of a wrong value of
+  # the table (jump). h: mean variance of the reports of a sum, far: what a
+  # distance of more than ten standard errors adds
+  h <- 1/stats::ave(1/f^2, sum)
+  far <- pmax(0, d^2 - 100*(g + f^2))
+  more <- sqrt(99*(g + h) + far)
+  jump <- sqrt(99*(g + h) + stats::ave(far, sum, FUN=max))
+  # Logs of the factors of the prior odds for reports that say little
+  less <- 2*pmin(0, pmax(-500, log(100*g*stats::ave(1/s^2, sum))))
   reports <- if (share[1L] > 0) m else 0L
   tables <- if (share[2L] > 0) length(sums) else 0L
   own <- seq_len(reports)
   its <- sums[seq_len(tables)]
   C <- cbind(diag(more, m)[, own, drop=FALSE],
-             G[, its, drop=FALSE]*rep((more/g)[its], each=m))
+             G[, its, drop=FALSE]/rep(g[its], each=m)*rep(jump[its], each=m))
   flags <- lapply(seq_along(sums), function(j)
     c(if (reports) which(sum == j), if (tables) reports + j))
   states <- lapply(flags, function(i) {
@@ -74,9 +89,10 @@
     if (tables) rbind(cbind(x, 0), c(numeric(r), 1)) else x
   })
   list(X=.trim(crossprod(Y, C), crossprod(abs(Y), abs(C)), 1e-12), C=C,
-       odds=stats::qlogis(rep(share, c(reports, tables))), flags=flags,
+       odds=stats::qlogis(rep(share, c(reports, tables))) +
+         c(numeric(reports), less[its]), flags=flags,
        states=states, size=vapply(states, nrow, 1L), at=c(own, its),
-       coef=c(-more[own], (s^2*more/g)[its]), more=more, sum=sum,
+       coef=c(-more[own], (f^2*jump/g)[its]), more=more, jump=jump, sum=sum,
        reports=reports, tables=tables)
 }
 
@@ -470,17 +486,21 @@
 # Orthogonal steps (Householder) after which only the rows that are returned
 # have values in the first n columns of V. With the largest column and the
 # largest element of it first, rows of very different size keep their digits.
+# A power of two, which changes no digit, keeps the squares within the range
+# of the computer.
 .compact <- function(V, n) {
   open <- seq_len(nrow(V))
   left <- seq_len(n)
   done <- integer()
   while (length(open) && length(left)) {
-    j <- which.max(colSums(V[open, left, drop=FALSE]^2))
-    x <- V[open, left[j]]
-    i <- which.max(abs(x))
-    if (x[i] == 0) break
-    x[i] <- x[i] + sign(x[i])*sqrt(sum(x^2))
     now <- V[open, , drop=FALSE]
+    size <- max(abs(now[, left]))
+    if (size == 0) break
+    part <- now[, left, drop=FALSE]/2^floor(log2(size))
+    j <- which.max(colSums(part^2))
+    x <- part[, j]
+    i <- which.max(abs(x))
+    x[i] <- x[i] + sign(x[i])*sqrt(sum(x^2))
     size <- 2/sum(x^2)
     whole <- abs(now) + abs(x) %o% drop(crossprod(abs(x), abs(now)))*size
     V[open, ] <- .trim(now - x %o% drop(crossprod(x, now))*size, whole)
@@ -507,7 +527,7 @@
   hat <- G %*% tcrossprod(Y[on, , drop=FALSE])
   tables <- D$reports + seq_len(D$tables)
   coef <- D$coef
-  coef[tables] <- (f^2*D$more/g)[D$at[tables]]
+  coef[tables] <- (f^2*D$jump/g)[D$at[tables]]
   member <- matrix(0, length(D$at), length(D$flags))
   for (j in seq_along(D$flags)) member[D$flags[[j]], j] <- 1
   c(list(M=crossprod(X), v=drop(crossprod(X, h)), member=member,
@@ -887,9 +907,11 @@
   E <- .pulled(W, A[, open, drop=FALSE])$e[part, , drop=FALSE]
   g <- colSums(E^2)
   d <- (gap - drop(L %*% (change(W) %*% gap[sure])))[open]
-  # Smaller standard errors of the reports would only cost digits.
+  # Smaller standard errors of the reports would only cost digits: the logs of
+  # the weights grow with (d/f)^2, and what the other subtotals add to them has
+  # to stay visible.
   f <- s
-  f[open] <- pmax(s[open], 1e-6*sqrt(g), 1e-9*abs(d)*(g > 0))
+  f[open] <- pmax(s[open], 1e-6*sqrt(g), 1e-6*abs(d)*(g > 0))
   # Independent combinations of the gaps for the standard errors f
   settled <- function(f) {
     W <- .settle(A[, both, drop=FALSE], f[both], errors)
@@ -916,8 +938,9 @@
   coef <- numeric()
   q <- list(A=rep(list(matrix(0, 0L, 0L)), length(sources) + 1L), near=FALSE)
   if (length(on)) {
-    G <- crossprod(E[, g > 0, drop=FALSE])
-    D <- .doubt_model(G, f[on], Y[on, , drop=FALSE], share)
+    E <- E[, g > 0, drop=FALSE]
+    G <- .trim(crossprod(E), crossprod(abs(E)), 1e-12)
+    D <- .doubt_model(G, f[on], Y[on, , drop=FALSE], share, d[g > 0], s[on])
     S <- c(lapply(sources, `[[`, "G"), list(diag(s^2, k)))
     N <- lapply(S, function(S)
       .trim(t(Y) %*% S %*% Y, t(abs(Y)) %*% abs(S) %*% abs(Y), 1e-12))

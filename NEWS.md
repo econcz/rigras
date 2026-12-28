@@ -4,7 +4,8 @@ Version 2.1.0 adds two options for subtotals that may be wrong, and a note that
 names a subtotal that does not fit. The default settings are the same: calls
 without the new options return the same tables and the same standard errors as
 version 2.0.2. Only some intervals are shorter, because they now end at zero or
-at a bound.
+at a bound, and an error with very precise subtotals that contradict each other
+is corrected.
 
 The preparation of version 2.1.0 — code, tests and documentation — was assisted
 by Claude (Anthropic), an AI assistant.
@@ -22,13 +23,23 @@ by Claude (Anthropic), an AI assistant.
 * Documentation: the method of `doubt`, how to get standard errors from past
   revisions, and what the standard errors mean if the new table is several years
   away.
-* Tests: 71 more calls with saved results, and results calculated by hand.
+* Tests: 108 more calls with saved results, and results calculated by hand.
 
 ## Changed
 * The interval of a cell no longer crosses zero or a bound, because the sign of
   the cell is known. The standard errors are the same.
 * The exact sums of the balancing are calculated for all rows at once. The
   results are the same; large tables need less time.
+
+## Fixed
+* Subtotals with very small standard errors that contradict each other, directly
+  or through exact totals. Their large forces hold each other, but the rounding
+  of these numbers moved the table, or the call stopped because the weights did
+  not settle.
+* Subtotals that are absurdly far from the table, for example because of a wrong
+  unit. With `reports = "huber"` the call could stop with a wrong message about
+  the exact totals. Now the pull of such a subtotal is limited as stated; if a
+  call cannot use it, the message names it.
 
 # rigras 2.0.2
 
