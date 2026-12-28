@@ -477,6 +477,10 @@
 .covariance <- function(w, total, B) {
   square <- function(M, G) rowSums((M %*% G) * M)
   P <- .pinv(B$gram(w), 1e-10)
+  # The inverse is block diagonal. Rounding between two independent parts
+  # can otherwise move the smaller one by more than its own size.
+  N <- .parts(matrix(w > 0, length(B$rows)))
+  if (ncol(N) > 1L) P[tcrossprod(N) == 0] <- 0
   gain <- total$gain
   J <- P %*% gain
   rest <- total$rest
@@ -512,7 +516,6 @@
          H <- cbind(gain * rep(sqrt(total$S), each=nrow(P)), grow)
          # The totals of a part depend on each other: its least precise line
          # follows from the others, so that small errors stay apart.
-         N <- .parts(matrix(w > 0, length(B$rows)))
          line <- rowSums(H^2) + square(rest, B$gram(om))
          last <- apply(N != 0, 2L, function(on) which.max(ifelse(on, line, -1)))
          side <- N[cbind(last, seq_along(last))]
@@ -678,7 +681,28 @@
     # Exact conditions that depend on each other: contradictions are only
     # rounding and are averaged.
     d <- sqrt(colSums(of(rbind(a, diag(k)))^2))
-    O <- qr.Q(qr(A[-part, , drop=FALSE] * d, tol=0))
+    D <- A[-part, , drop=FALSE]
+    # The projection below removes every multiple of a column of D. Take
+    # out large multiples first, so that a small exact sum keeps its digits
+    # beside a much larger sum and their total.
+    for (j in seq_len(ncol(D))) {
+      i <- which.max(abs(D[, j]) * d)
+      v <- D[, j] / D[i, j]
+      Z <- Y - v %o% Y[i, ]
+      take <- apply(abs(Z) * d, 2L, max) < 0.5 * apply(abs(Y) * d, 2L, max)
+      Y[, take] <- Z[, take, drop=FALSE]
+      if (j < ncol(D)) {
+        r <- (j + 1L):ncol(D)
+        D[, r] <- D[, r, drop=FALSE] - v %o% D[i, r]
+      }
+    }
+    # As for Q above, start at the last column and orthogonalize twice.
+    O <- matrix(0, k, 0L)
+    for (j in rev(seq_len(ncol(D)))) {
+      q <- D[, j] * d
+      for (twice in 1:2) q <- q - drop(O %*% crossprod(O, q))
+      O <- cbind(O, q / sqrt(sum(q^2)))
+    }
     Y <- Y - O %*% crossprod(O, Y * d) / d
   }
   list(of=of, size=size, S=S, row=row, Q=Q, Y=Y)
@@ -847,7 +871,7 @@
     steps <- 20L*length(y) + 100L
     repeat {
       # Absurd values can leave the range of the computer.
-      if (anyNA(x)) fail(none, far)
+      if (any(!is.finite(x))) fail(none, far)
       over <- pmax(lo - x, x - hi) - tol
       over[held] <- -Inf
       wide <- max(abs(x)) > 1e4*max(w)

@@ -148,6 +148,27 @@ test_that("unusual inputs of the new arguments are used or explained", {
                b_sub=c(1e160, 100), se_sub=c(1e-100, 0), reports="gls")
   expect_equal(fit$x[1L, 1L], 100)
   expect_match(fit$reconcile$notes, "most of all for subtotal 1:", all=FALSE)
+  # Here the trial table exceeds the range of the computer.
+  tiny <- matrix(1e-106, 2L, 2L)
+  expect_error(igras(rep(2e-106, 2L), rep(2e-106, 2L), tiny,
+                     history=list(tiny), sub=c(1, 0, 0, 0),
+                     b_sub=1e200, se_sub=0),
+               "no table meets the exact totals, exact subtotals and bounds")
+  # A redundant exact subtotal must not cost the small block its digits.
+  for (p in c(39, 40, 41, 48, 200)) {
+    u <- 2^-p
+    blocks <- kronecker(diag(c(1, u)), matrix(1, 2L, 2L))
+    L <- diag(16L)[c(1L, 1L, 11L), ]
+    L[1L, 11L] <- 1
+    for (ix in list(1:3, c(3, 1, 2), c(1, 2, 3, 3))) {
+      fit <- igras(rowSums(blocks), colSums(blocks), blocks,
+                   history=list(blocks), sub=L[ix, ],
+                   b_sub=1.125*c(1 + u, 1, u)[ix], se_sub=0,
+                   level=matrix(.9, 1L, 1L))
+      expect_equal(fit$x[1L, 1L], 1.125)
+      expect_equal(fit$x[3L, 3L]/u, 1.125)
+    }
+  }
   # With update the known cells of data stay as they are in ival.
   known <- x
   known[2L, 3L] <- NA

@@ -581,6 +581,7 @@ igras <- function(b_row, b_col, ival=NULL, ..., i=1L, j=1L,
   if (!is.numeric(level) || length(level) != 1L ||
       !isTRUE(level > 0 && level < 1))
     stop("level must be a number between 0 and 1")
+  level <- as.numeric(level)
   doubt <- .shares(doubt)
   # Without a new argument the code of version 1.0 runs.
   extended <- conflict == "rescale" ||
