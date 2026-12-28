@@ -1,11 +1,10 @@
 # rigras 2.1.0
 
 Version 2.1.0 adds two options for subtotals that may be wrong, and a note that
-names a subtotal that does not fit. The default settings are the same: calls
-without the new options return the same tables and the same standard errors as
-version 2.0.2. Only some intervals are shorter, because they now end at zero or
-at a bound, and an error with very precise subtotals that contradict each other
-is corrected.
+names a subtotal that does not fit. The defaults are unchanged. Apart from the
+corrections below, calls without the new options return the same tables and
+standard errors as version 2.0.2. Some intervals are shorter because they now
+end at zero or at a bound.
 
 The preparation of version 2.1.0 — code, tests and documentation — was assisted
 by Claude (Anthropic), an AI assistant.
@@ -19,7 +18,8 @@ by Claude (Anthropic), an AI assistant.
 * `reports = "bounded"`: the pull of a subtotal that is more precise than the
   updated table is limited more strictly than with `reports = "huber"`.
 * A note if the subtotals contradict the updated table more than all standard
-  errors allow. It names the subtotal that is farthest from the table.
+  errors allow. It names the subtotal with the largest distance in standard
+  errors, given all others.
 * Documentation: the method of `doubt`, how to get standard errors from past
   revisions, and what the standard errors mean if the new table is several years
   away.
@@ -36,10 +36,15 @@ by Claude (Anthropic), an AI assistant.
   or through exact totals. Their large forces hold each other, but the rounding
   of these numbers moved the table, or the call stopped because the weights did
   not settle.
-* Subtotals that are absurdly far from the table, for example because of a wrong
-  unit. With `reports = "huber"` the call could stop with a wrong message about
-  the exact totals. Now the pull of such a subtotal is limited as stated; if a
-  call cannot use it, the message names it.
+* With `reports = "huber"` a subtotal in a wrong unit could give a misleading
+  message about the exact totals. If the distance or the standard error is too
+  large for the calculation, the message now names the subtotal. The absolute
+  value of a reported subtotal cannot exceed `1e200`.
+* When one exact subtotal was the sum of two others, rounding could erase the
+  smaller one and make the program reject a valid table. Exact subtotals now
+  have zero standard errors. A very precise report that contradicts an exact
+  subtotal could also interrupt the calculation of the note.
+* The confidence level is checked also in calls of version 1.0.
 
 # rigras 2.0.2
 
