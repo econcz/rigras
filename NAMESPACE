@@ -6,3 +6,16 @@ S3method(print,summary.igras)
 S3method(summary,igras)
 export(gras)
 export(igras)
+export(igras_bayes)
+export(igras_reduced)
+export(scenario_prior)
+export(source_prior)
+export(table_prior)
+importFrom(stats,
+  dnorm,
+  integrate,
+  plogis,
+  pnorm,
+  qnorm,
+  uniroot
+)

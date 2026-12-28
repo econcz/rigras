@@ -487,8 +487,8 @@ and is a different method. The README
 example with its output, a Monte Carlo comparison with other methods and
 the literature.
 
-Version 2.1.0 of \pkg{rigras} implements the methodology of version
-2.1.0 of the Python package \pkg{pyigras}; the ports return the same
+Version 2.2.0 of \pkg{rigras} implements the methodology of version
+2.2.0 of the Python package \pkg{pyigras}; the ports return the same
 tables up to rounding.
 
 \strong{Applications.} Typical applications are the updating of input-output

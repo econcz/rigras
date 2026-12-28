@@ -1,12 +1,18 @@
 # rigras — Imputation-Initialized Generalized RAS
 
+## 2.2.0 — Bayesian estimation and reduced models
+
+`igras_bayes` chooses a balanced table by minimizing posterior expected WAPE. It allows for structural change and correlated reporting errors. Use `scalable` for large posterior calculations. `igras_reduced` completes and balances a table in blocks without computing a posterior.
+
+[Bayesian estimation and reduced models](BAYES.md). Existing calls to `igras` are unchanged.
+
 **Imputation-Initialized Generalized RAS (iGRAS)** completes and balances tables with known row and column totals, such as input–output tables, supply and use tables, social accounting matrices and transaction matrices. It works in two stages: [rtmpinvi](https://cran.r-project.org/package=rtmpinvi "Interactive Tabular Matrix Problems via Pseudoinverse Estimation") first estimates the missing cells of a table (the *seed*), and the Generalized RAS method (GRAS) of Temurshoev, Miller and Bouwmeester (2013) then rescales the whole seed so that it meets the totals exactly within a tolerance, keeping its zeros and the signs of its cells.
 
 The second stage can be used on its own ("pure GRAS"): a complete table, e.g. last year's accounts, is rebalanced to new totals without the imputation (`gras()` or `igras(..., impute = FALSE)`).
 
 Version 2.0 also works with uncertain data. The new totals may have standard errors and may disagree, sums of some cells (*subtotals*) may be known, and tables of earlier years show how much such tables change. iGRAS reconciles this information, updates the table and, if earlier tables are given, returns a standard error and an interval for every cell, total and subtotal ([Uncertain Totals, Subtotals and Standard Errors](#uncertain-totals-subtotals-and-standard-errors)). Version 2.1 adds the option `doubt` for subtotals that may be wrong. Calls written for version 1.0 return the same tables as before, up to rounding.
 
-GRAS is described in Temurshoev, Miller and Bouwmeester (2013) and the first-stage estimator in Bolotov (2025), see [Bibliography](#bibliography). Version 2.1.0 of rigras implements the same methodology as version 2.1.0 of the Python package [pyigras](https://github.com/econcz/pyigras); the [R-specific differences](#r-specific-differences) are listed below. Changes between versions are listed in [NEWS.md](https://github.com/econcz/rigras/blob/main/NEWS.md).
+GRAS is described in Temurshoev, Miller and Bouwmeester (2013) and the first-stage estimator in Bolotov (2025), see [Bibliography](#bibliography). Version 2.2.0 of rigras implements the same methodology as version 2.2.0 of the Python package [pyigras](https://github.com/econcz/pyigras); the [R-specific differences](#r-specific-differences) are listed below. Changes between versions are listed in [NEWS.md](https://github.com/econcz/rigras/blob/v2.2.0/NEWS.md).
 
 The same estimator is available in Python ([pyigras](https://github.com/econcz/pyigras)), Julia ([ImputedGRAS.jl](https://github.com/econcz/ImputedGRAS.jl)), MATLAB and GNU Octave ([migras](https://github.com/econcz/migras)) and Stata ([`igras`](https://github.com/econcz/stata-igras)). They follow the same methodology and return the same tables up to rounding, and their READMEs and help files contain similar examples with their output.
 
@@ -40,12 +46,12 @@ The same estimator is available in Python ([pyigras](https://github.com/econcz/p
 
 ```r
 # install.packages("remotes")
-remotes::install_github("econcz/rigras")
+remotes::install_github("econcz/rigras", ref = "v2.2.0")
 ```
 
-This installs version 2.1.0. CRAN gets new versions later: `install.packages("rigras")` works once the package is accepted there, and it may install an older version without the arguments of version 2.0. The package requires R ≥ 4.3 (tested on R 4.5).
+This selects the source branch. The package requires R ≥ 4.3 (tested on R 4.5).
 
-- **Dependencies.** [rtmpinvi](https://cran.r-project.org/package=rtmpinvi) ≥ 3.1.0 from CRAN, which brings rtmpinv and rclsp. The GRAS stage (`gras()`) uses base R only.
+- **Dependencies.** Matrix, highs and [rtmpinvi](https://cran.r-project.org/package=rtmpinvi) ≥ 3.1.0 from CRAN, which brings rtmpinv and rclsp. The GRAS stage (`gras()`) uses base R only.
 - **From a clone.** Install with `R CMD INSTALL .` and run the tests with `testthat::test_local()`.
 
 ## Quick Start
@@ -81,9 +87,9 @@ balanced table (x):
      [,1] [,2] [,3]
 [1,]  4.4   -1  5.5
 [2,]  1.0   -5 -2.2
-row sums:    8.9 -6.2 
-column sums: 5.4 -6 3.3 
-GRAS sweeps: 22  converged: TRUE 
+row sums:    8.9 -6.2
+column sums: 5.4 -6 3.3
+GRAS sweeps: 22  converged: TRUE
 ```
 
 Look first at `f$x`, the balanced table, and at `f$gras$converged`. The seed `f$x_seed` is the TMPinvi estimate: it fills the two unknown cells and moves the observed ones (observations are soft in TMPinvi), but its totals are only approximately met. GRAS then rescales it until every row and column total holds.
@@ -459,9 +465,9 @@ balanced table:
      [,1]  [,2] [,3]
 [1,]  8.0 -0.25    6
 [2,]  0.5 -5.00   -4
-sweeps: 28  converged: TRUE 
-same table from igras(impute = FALSE): TRUE  fit is NULL: TRUE 
-check of the factors: TRUE 
+sweeps: 28  converged: TRUE
+same table from igras(impute = FALSE): TRUE  fit is NULL: TRUE
+check of the factors: TRUE
 ```
 
 - The worked example in [In Plain Terms](#a-worked-example) follows the first sweep of this table.
@@ -511,7 +517,7 @@ exact zero diagonal:
 [1,] 0.0000 2.9491 4.0509
 [2,] 5.0509 0.0000 0.9491
 [3,] 2.9491 6.0509 0.0000
-Error: balanced table violates bounds 
+Error: balanced table violates bounds
 ```
 
 - Bounds are given as one `c(low, high)` pair for all cells or a list with one pair per cell in row-major order, with `NA` for an open end; equal ends fix a cell.
@@ -546,7 +552,7 @@ Output:
 
 ```text
 tolerance 1e-10: sweeps 2, row sums 1 5, row_error 4.88e-14
-  warning: GRAS: row 1 misses its target 1 by 1 (nonzero targets missed by at least their own size: 1); tighten the tolerance if such totals matter 
+  warning: GRAS: row 1 misses its target 1 by 1 (nonzero targets missed by at least their own size: 1); tighten the tolerance if such totals matter
 tolerance 0.0001: sweeps 0, row sums 0 5, row_error 1
 ```
 
@@ -578,7 +584,7 @@ for (tol in c(1e-4, 1e-12)) {
 Output:
 
 ```text
-Error: GRAS did not converge in 5 sweeps at tolerance 1e-12 (error 0.00624029); allow more sweeps or a looser tolerance 
+Error: GRAS did not converge in 5 sweeps at tolerance 1e-12 (error 0.00624029); allow more sweeps or a looser tolerance
 tolerance 0.0001: 11 sweeps, error 5.52e-05
 tolerance 1e-12: 34 sweeps, error 7.38e-13
 ```
@@ -616,8 +622,8 @@ data (observed cells restored, imputed cells from x):
      [,1]  [,2]  [,3]
 [1,] 2.59 -2.53  3.59
 [2,] 1.00 -4.91 -2.20
-row sums of x:    8.9 -6.2 
-row sums of data: 3.65 -6.11 
+row sums of x:    8.9 -6.2
+row sums of data: 3.65 -6.11
 ```
 
 - Use `x` when the totals matter and `data` when the observed cells must be kept as reported.
@@ -662,7 +668,7 @@ x:
        [,1]    [,2]    [,3]
 [1,] 4.4384 -1.0142  5.4758
 [2,] 0.9616 -4.9858 -2.1758
-signs kept: TRUE 
+signs kept: TRUE
 ```
 
 - The hooks are those of rtmpinvi and run once, around the single TMPinvi fit; `ibounds` replaces `bounds` in both stages. Bounds are listed in row-major order, hence `t(v)`.
@@ -693,10 +699,10 @@ GRAS: 18 sweeps; scaled error 0.124719 -> 6.43227e-11; absolute row/column gaps 
      [,1] [,2] [,3]
 [1,]  4.4   -1  5.5
 [2,]  1.0   -5 -2.2
-converged: TRUE  sweeps: 18 
+converged: TRUE  sweeps: 18
 scaled error: seed 0.125, result 6.43e-11
 largest absolute gaps: rows 4.0e-10, columns 6.7e-16
-TMPinvi: full TRUE  replaced cells 0 
+TMPinvi: full TRUE  replaced cells 0
 ```
 
 - `summary(f)` prints the TMPinvi summary followed by the same GRAS line; for a reduced model use `summary(f, i)` for block `i`.
@@ -753,15 +759,15 @@ origin     1     2    3    4     5    6     7     8
      6  13.0  21.9 48.4 61.6  58.2 90.7  67.6  75.7
      7   0.0  14.6 28.0 47.2  42.1 80.4 130.5  94.4
      8   0.0   8.3 23.5 43.1  34.3 73.0  94.6 160.5
-sweeps: 28 
-odds ratio of classes 2 and 7: seed 119.1667  standardized 119.1667 
+sweeps: 28
+odds ratio of classes 2 and 7: seed 119.1667  standardized 119.1667
 unknown cells, estimated vs. observed:
      estimated observed
 [1,]     36.25       50
 [2,]     29.75       16
 [3,]     32.75       19
 [4,]     26.25       40
-GRAS sweeps: 0 
+GRAS sweeps: 0
 ```
 
 - The standardized table has uniform totals and the odds ratios of the original table: the odds ratio of classes 2 and 7 is 119.1667 in both. RAS imposes the totals and retains the association structure of the seed ([Relation to RAS and Iterative Proportional Fitting](#relation-to-ras-and-iterative-proportional-fitting)); the two zero cells of the seed remain zero.
@@ -815,8 +821,8 @@ for (wrong in c(80, 90)) for (how in c("huber", "gls")) {
 Output:
 
 ```text
-iGRAS: complete older table 
-Totals: reconciled, largest change 1.47 stated standard errors 
+iGRAS: complete older table
+Totals: reconciled, largest change 1.47 stated standard errors
 Subtotals: 1 (huber), largest change 0.294 stated standard errors, smallest weight 1
 Learned from 3 earlier updates: tau 0.00878, 0.00404; phi 0.059; variance 0.0819|x| + 0.000443 x^2
             Farming  Industry  Services
@@ -837,10 +843,10 @@ Services   192        2   192.01   0.01 1.80 188.48 195.54
 1    70        1    70.29   0.29 0.92  68.5 72.09      1
 
 95% intervals of the cells:
-          Farming      Industry       Services      
-Materials 23.5 to 27.8 103.3 to 111.2 48.5 to 55.8  
+          Farming      Industry       Services
+Materials 23.5 to 27.8 103.3 to 111.2 48.5 to 55.8
 Labor     11.6 to 15.0 54.7 to 59.3   115.5 to 123.4
-Taxes     -6.2 to -3.9 13.7 to 17.4   18.4 to 22.4  
+Taxes     -6.2 to -3.9 13.7 to 17.4   18.4 to 22.4
 
 80 instead of 70, huber: estimate 74.6, weight 0.25
 80 instead of 70, gls  : estimate 77.5, weight 1.00
@@ -1153,7 +1159,7 @@ Bolotov, I. (2025). CLSP: Linear Algebra Foundations of a Modular Two-Step Conve
 
 and the version of the package you used (`packageVersion("rigras")`):
 
-rigras, version 2.1.0: Imputation-Initialized Generalized RAS [R package]. [https://github.com/econcz/rigras](https://github.com/econcz/rigras)
+rigras, version 2.2.0: Imputation-Initialized Generalized RAS [R package]. [https://github.com/econcz/rigras](https://github.com/econcz/rigras)
 
 ```bibtex
 @article{temurshoev2013gras,
@@ -1181,7 +1187,7 @@ rigras, version 2.1.0: Imputation-Initialized Generalized RAS [R package]. [http
 
 @software{rigras,
   title   = {rigras: Imputation-Initialized Generalized {RAS}},
-  version = {2.1.0},
+  version = {2.2.0},
   url     = {https://github.com/econcz/rigras}
 }
 ```

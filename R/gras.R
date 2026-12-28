@@ -95,8 +95,8 @@
 #' singletons may be resolved directly, but only if every sign and both
 #' sets of margins then match exactly.
 #'
-#' Version 2.1.0 of \pkg{rigras} implements the methodology of version
-#' 2.1.0 of the Python package \pkg{pyigras}; the ports return the same
+#' Version 2.2.0 of \pkg{rigras} implements the methodology of version
+#' 2.2.0 of the Python package \pkg{pyigras}; the ports return the same
 #' tables up to rounding.
 #'
 #' @param seed numeric matrix.

@@ -1,7 +1,7 @@
 Package: rigras
 Type: Package
 Title: Imputation-Initialized Generalized RAS
-Version: 2.1.0
+Version: 2.2.0
 Authors@R: person("Ilya", "Bolotov", email = "ilya.bolotov@vse.cz",
     role = c("aut", "cre"), comment = c(ORCID = "0000-0003-1148-7144"))
 Description: Estimate a complete signed table from incomplete cell priors
@@ -10,11 +10,13 @@ Description: Estimate a complete signed table from incomplete cell priors
     <doi:10.1080/09535314.2012.746645>). Also balance complete tables directly.
     Reconcile totals that are uncertain or disagree, combine the table with
     uncertain subtotals, learn from earlier tables how much the cells change,
-    and return standard errors and intervals.
+    and return standard errors and intervals. Estimate balanced tables by
+    minimizing posterior expected weighted absolute percentage error.
+    Use reduced models for completion and balancing.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.3)
-Imports: rtmpinvi (>= 3.1.0), stats
+Imports: rtmpinvi (>= 3.1.0), stats, utils, Matrix, highs
 Suggests: testthat (>= 3.1.7)
 Config/testthat/edition: 3
 URL: https://github.com/econcz/rigras

@@ -1,3 +1,9 @@
+# rigras 2.2.0
+
+`igras_bayes` chooses a balanced table by minimizing posterior expected WAPE. It allows for structural change and correlated reporting errors. Use `scalable` for large posterior calculations. `igras_reduced` completes and balances a table in blocks without computing a posterior. The original `igras` interface and defaults are unchanged.
+
+OpenAI ChatGPT assisted with implementation, tests and documentation.
+
 # rigras 2.1.0
 
 Version 2.1.0 adds two options for subtotals that may be wrong, and a note that
