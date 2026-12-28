@@ -886,8 +886,17 @@
       up <- if (lo[p] > x[p]) 1 else -1
       cell <- errors$into(matrix(as.numeric(seq_along(y) == p)))
       force <- 0
+      a <- .pulled(W, cell)
+      # If the held cells determine this one, use their limits directly.
+      # Subtracting two large pulls can otherwise exchange the same limits.
+      if (sure && wide && !length(near) && length(held) && all(a$e == 0)) {
+        at <- y[p] + sum(a$share * (ends() - y[held]))
+        if (is.finite(at) && max(lo[p] - at, at - hi[p]) <= tol[p]) {
+          x[p] <- at
+          next
+        }
+      }
       repeat {
-        a <- .pulled(W, cell)
         way <- up * drop(change(a$e))
         r <- up * side * a$share[length(near) + seq_along(held)]
         full <- if (up*way[p] > 0)
@@ -902,6 +911,7 @@
         leave(which.min(back))
         W <- settled()
         sure <- FALSE
+        a <- .pulled(W, cell)
       }
       if (step == Inf) {
         if (!sure) {

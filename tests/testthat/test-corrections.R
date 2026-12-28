@@ -154,6 +154,17 @@ test_that("unusual inputs of the new arguments are used or explained", {
                      history=list(tiny), sub=c(1, 0, 0, 0),
                      b_sub=1e200, se_sub=0),
                "no table meets the exact totals, exact subtotals and bounds")
+  # A zero row total fixes the other cell when one cell is at its bound.
+  mask <- c(1, 0, 1, 1, 0, 1, 0, 0, 0, 0)
+  fit <- igras(c(0, 200, 200, 0, 0), c(500, -100),
+               cbind(rep(100, 5), c(-100, 100, 100, -100, -100)),
+               history=list(cbind(c(105, 95, 105, 105, 95),
+                                  c(-95, 105, 95, -95, -105))),
+               se_row=c(4, 0, 4, 0, 0), sub=rbind(mask, mask, 1-mask),
+               b_sub=c(412, 367, 65), se_sub=1e-12, reports="bounded")
+  expect_equal(unname(fit$x), cbind(c(83.5, 100, 116.5, 100, 100),
+                                    c(-83.5, 100, 83.5, -100, -100)),
+               tolerance=1e-10)
   # A redundant exact subtotal must not cost the small block its digits.
   for (p in c(39, 40, 41, 48, 200)) {
     u <- 2^-p
