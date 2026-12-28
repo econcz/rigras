@@ -503,8 +503,11 @@
        # update, t of the totals. into(x): the sums x of cells as x + B'm, one
        # column (x, m) each, where x is 0 in the cells of the tree; of(a): what
        # these sums have of (u, t); size: size of the errors that an entry of a
-       # brings; out(e): change of the cells by e = (u, t).
-       errors=function(om) {
+       # brings; out(e): change of the cells by e = (u, t). noise(a, size):
+       # rounding of the values of these sums, whose terms have this size. What
+       # the table misses of its totals (miss) belongs to it, because sums that
+       # the totals tie together differ by that much without reason.
+       errors=function(om, miss) {
          root <- sqrt(om)
          H <- cbind(gain * rep(sqrt(total$S), each=nrow(P)), grow)
          # The totals of a part depend on each other: its least precise line
@@ -536,6 +539,8 @@
          free[alone] <- colSums(of(into(outer(cells, alone, "==") * 1))^2) > 0
          list(number=length(w) + ncol(H), size=c(root, sqrt(line)), free=free,
               into=into, of=of,
+              noise=function(a, size) 1e-13*size +
+                drop(crossprod(abs(a[-cells, , drop=FALSE]), miss)),
               out=function(e) {
                 z <- root * e[cells, , drop=FALSE]
                 sums <- B$of(z)
@@ -681,8 +686,12 @@
 
 # Forces of 1 that pull at the sums a of cells: change e of the errors, and what
 # the conditions lose of their own forces (share). First what the conditions
-# leave of the sums (a), then the conditions give way by their own errors.
-.pulled <- function(W, a) {
+# leave of the sums (a), then the conditions give way by their own errors. With
+# force, the sums are added up in between, the largest force first: forces that
+# hold each other must leave nothing, because the forces of precise subtotals
+# are so large that their rounding alone would move the table. each: share of
+# every single force.
+.pulled <- function(W, a, force=NULL) {
   A <- rbind(a, matrix(0, nrow(W$Y), ncol(a)))
   R <- W$S[W$row, , drop=FALSE]
   f <- A[W$row, , drop=FALSE]
@@ -694,11 +703,33 @@
   }
   A <- .trim(A - W$S %*% f, abs(A) + abs(W$S) %*% abs(f))
   A[W$row, ] <- 0
-  E <- W$of(A)
-  g <- crossprod(W$Q, E)
-  loss <- A[-seq_len(nrow(a)), , drop=FALSE]
-  list(a=A, e=E - W$Q %*% g,
-       share=.trim(W$Y %*% g - loss, abs(W$Y) %*% abs(g) + abs(loss), 1e-12))
+  given <- function(A) {
+    E <- W$of(A)
+    g <- crossprod(W$Q, E)
+    loss <- A[-seq_len(nrow(a)), , drop=FALSE]
+    list(a=A, e=E - W$Q %*% g,
+         share=.trim(W$Y %*% g - loss, abs(W$Y) %*% abs(g) + abs(loss), 1e-12))
+  }
+  if (is.null(force)) return(given(A))
+  all <- matrix(0, nrow(A), 1L)
+  for (j in order(-abs(force))) {
+    v <- A[, j] * force[j]
+    all <- .trim(all + v, abs(all) + abs(v), 1e-12)
+  }
+  list(e=given(all)$e, each=given(A)$share * rep(force, each=nrow(W$Y)))
+}
+
+# Sums of the rows of v, the largest numbers first: numbers that cancel leave
+# nothing, so that the small ones after them count.
+.total <- function(v) {
+  all <- numeric(nrow(v))
+  if (!length(all)) return(all)
+  at <- matrix(apply(-abs(v), 1L, order), ncol(v))
+  for (j in seq_len(ncol(v))) {
+    x <- v[cbind(seq_along(all), at[j, ])]
+    all <- .trim(all + x, abs(all) + abs(x), 1e-12)
+  }
+  all
 }
 
 # W with one more condition, for which r is the result of .pulled()
@@ -717,21 +748,34 @@
 # L) and into its limits. lines: variances of the totals, errors: errors of
 # the table as independent ones. A limit that is missed by at most tol counts
 # as met; a cell that exact information determines may miss it by slack.
+# size: size of the values in the gaps of the subtotals. A gap that is only
+# their rounding is none, however precise the subtotals are.
 # Returns also the gain K of the subtotals, their variances s1, the number of
 # rounds, what exact information determines (exact), and the subtotal that fits
 # least (worst; 0 if the table and the subtotals agree within their errors).
 .subtotals <- function(y, lines, errors, L, b, s, lo, hi, reports, tol,
-                       slack) {
+                       slack, size) {
   none <- "no table meets the exact totals, exact subtotals and bounds"
   w <- abs(y)
   k <- length(b)
   A <- errors$into(t(L))
   # Subtotals and cells without errors are determined by exact information:
   # they cannot move the table and cannot move.
-  use <- colSums(errors$of(A)^2) > 0
+  g <- colSums(errors$of(A)^2)
+  use <- g > 0
   change <- function(e)
     errors$out(e[seq_len(errors$number), , drop=FALSE]) * errors$free
   gap <- b - drop(L %*% y)
+  noise <- errors$noise(A, size)
+  absurd <- s > 0 & use & abs(gap) * g / (g + s^2) > 1e6 * max(w)
+  # Such a near subtotal leaves no digits for all the others.
+  fail <- function(text, far) {
+    p <- which(absurd & far == 0)
+    if (length(p))
+      text <- sprintf(paste("subtotal %d is too far from the table to be",
+                            "used: check its value and its unit"), p[1L])
+    stop(text)
+  }
   missed <- function(x) which(s == 0 & abs(b - drop(L %*% x)) >
                               1e-6 * pmax(abs(b), drop(L %*% w)))[1L]
   # Table for subtotals with the standard errors v. Those that are far pull it
@@ -739,7 +783,8 @@
   # follow by the dual active-set method of Goldfarb and Idnani (1983): the
   # cell that misses its limit most is pulled there; a cell at a limit that
   # loses its force on the way is let go.
-  solution <- function(v, far) {
+  # W: .settle() of the near subtotals, if it is known already.
+  solution <- function(v, far, W=NULL) {
     near <- which(use & far == 0)
     pulls <- which(use & far != 0)
     f <- (far * limit / s)[pulls]
@@ -749,42 +794,61 @@
     settled <- function() .settle(cbind(A[, near, drop=FALSE], H), v[near],
                                   errors)
     ends <- function() ifelse(side > 0, lo[held], hi[held])
-    # Table and forces from all conditions
-    state <- function() {
-      W <- settled()
-      h <- crossprod(W$Y, c(gap[near], ends() - y[held]))
+    # Table and forces from all conditions; parts: forces that hold the gaps,
+    # and what every far one adds to them
+    state <- function(W=settled()) {
+      end <- ends()
+      rough <- c(noise[near], errors$noise(H, abs(end) + w[held]))
+      h <- .trim(crossprod(W$Y, c(gap[near], end - y[held])),
+                 crossprod(abs(W$Y), rough), 1)
       e <- W$Q %*% h
-      force <- W$Y %*% h
+      parts <- W$Y %*% h
       if (length(pulls)) {
-        a <- .pulled(W, A[, pulls, drop=FALSE])
-        e <- e + a$e %*% f
-        force <- force - a$share %*% f
+        a <- .pulled(W, A[, pulls, drop=FALSE], f)
+        e <- e + a$e
+        parts <- cbind(parts, -a$each)
       }
-      list(W=W, x=y + drop(change(e)), force=drop(force))
+      list(W=W, x=y + drop(change(e)), force=.total(parts), parts=parts)
     }
-    first <- z <- state()
+    first <- z <- if (is.null(W)) state() else state(W)
     # Whether exact information contradicts itself does not depend on the pulls,
     # which can move the table very far before they are settled.
     judge <- !length(pulls)
     if (judge && !is.na(missed(z$x)))
-      stop(sprintf(paste("exact subtotal %d contradicts the totals or the",
-                         "other exact subtotals"), missed(z$x)))
+      fail(sprintf(paste("exact subtotal %d contradicts the totals or the",
+                         "other exact subtotals"), missed(z$x)), far)
     W <- z$W
     x <- z$x
     # On the way table, forces and W are changed step by step (sure FALSE).
     # Nothing is concluded from them before they are calculated anew.
     sure <- TRUE
     again <- function() {
-      z <<- state()
+      repeat {
+        z <<- state()
+        on <- length(near) + seq_along(held)
+        nu <<- side * z$force[on]
+        # A cell that is pulled away from its limit is let go.
+        off <- -nu / rowSums(z$W$Y[on, , drop=FALSE]^2) - tol[held]
+        j <- which.max(off)
+        if (!length(j) || off[j] <= 0) break
+        leave(j)
+      }
+      nu <<- pmax(nu, 0)
       W <<- z$W
       x <<- z$x
-      nu <<- pmax(side * z$force[length(near) + seq_along(held)], 0)
       sure <<- TRUE
+    }
+    leave <- function(j) {
+      held <<- held[-j]
+      side <<- side[-j]
+      nu <<- nu[-j]
+      H <<- H[, -j, drop=FALSE]
     }
     steps <- 20L*length(y) + 100L
     repeat {
       over <- pmax(lo - x, x - hi) - tol
       over[held] <- -Inf
+      wide <- max(abs(x)) > 1e4*max(w)
       p <- which.max(over)
       if (over[p] <= 0) {
         if (sure) break
@@ -792,7 +856,7 @@
         next
       }
       steps <- steps - 1L
-      if (!steps) stop(none)
+      if (!steps) fail(none, far)
       up <- if (lo[p] > x[p]) 1 else -1
       cell <- errors$into(matrix(as.numeric(seq_along(y) == p)))
       force <- 0
@@ -809,11 +873,7 @@
         nu <- nu - step*r
         force <- force + step
         if (step == full) break
-        j <- which.min(back)
-        held <- held[-j]
-        side <- side[-j]
-        nu <- nu[-j]
-        H <- H[, -j, drop=FALSE]
+        leave(which.min(back))
         W <- settled()
         sure <- FALSE
       }
@@ -824,7 +884,7 @@
         }
         # Exact information determines this cell: it can only miss its limit
         # by rounding.
-        if (judge && over[p] > slack[p]) stop(none)
+        if (judge && over[p] > slack[p]) fail(none, far)
         tol[p] <- Inf
         next
       }
@@ -834,66 +894,93 @@
       nu <- c(nu, force)
       H <- cbind(H, cell)
       sure <- FALSE
+      # Cells that come back from very far away have lost their digits.
+      if (wide) again()
     }
     x <- pmin(pmax(x, lo), hi)
     x[held] <- ends()
-    if (judge && !is.na(missed(x))) stop(none)
+    if (judge && !is.na(missed(x))) fail(none, far)
     # A precise subtotal is missed by less than the rounding of its value.
     r <- b - drop(L %*% x)
-    r[near] <- v[near]^2 * z$force[seq_along(near)]
-    list(x=x, r=r, near=near, W=first$W, s1=v^2)
+    on <- seq_along(near)
+    r[near] <- v[near]^2 * z$force[on]
+    # What the near ones would miss if they pulled with the constant force: what
+    # is left of their force beside it decides, also if they hold a far one with
+    # the same large force.
+    free <- abs(r)
+    if (length(near)) {
+      most <- ifelse(s > 0, limit/s, 0)[near]
+      rest <- .total(cbind(-most, sign(z$force[on]) *
+                                    z$parts[on, , drop=FALSE]))
+      free[near] <- (limit*s)[near] +
+        rest / rowSums(z$W$Y[on, , drop=FALSE]^2)
+    }
+    list(x=x, r=r, free=free, near=near, W=first$W, s1=v^2)
   }
-  far <- numeric(k)
-  limit <- rep(1.345, k)
-  z <- solution(s, far)
-  rounds <- 1L
   # Y Y' is the inverse of the covariance matrix of the gaps. Do the subtotals
   # fit the table? The squares of their m independent combinations have the sum
   # Q, with the mean m. fit: gap of a subtotal, given all others, in standard
   # errors.
-  near <- z$near
-  Y <- z$W$Y
+  near <- which(use)
+  W <- .settle(A[, near, drop=FALSE], s[near], errors)
+  Y <- W$Y
   own <- sqrt(rowSums(Y^2))
-  part <- drop(crossprod(Y, gap[near]))
+  part <- drop(.trim(crossprod(Y, gap[near]),
+                     crossprod(abs(Y), noise[near]), 1))
   alone <- s > 0 & !use
-  fit <- ifelse(alone, gap / s, 0)
+  fit <- ifelse(alone, .trim(gap, noise, 1) / s, 0)
   Q <- sum(part^2) + sum(fit^2)
   m <- ncol(Y) + sum(alone)
   fit[near] <- ifelse(own > 0, drop(Y %*% part) / own, 0)
   worst <- if (Q > 3.84*m) .first(abs(fit), 1e-9*max(abs(fit))) else 0L
+  limit <- rep(1.345, k)
   if (reports == "bounded") {
     # The pull of a subtotal is at most that of a gap of 1.96 standard errors.
     limit[near] <- pmin(1.345, 1.96*s[near]*own)
     limit[s == 0] <- 1.345
   }
+  # A subtotal that would move the table absurdly far starts as a far one.
+  far <- if (reports == "gls") numeric(k) else sign(gap) * absurd
+  z <- if (any(far != 0)) solution(s, far) else solution(s, far, W)
+  rounds <- 1L
   if (reports != "gls" && any(s > 0)) {
     # A subtotal further than limit standard errors from the table is far. The
     # right ones are found by exchange: all wrong ones at once as long as
     # their number falls (with three more tries), otherwise only the last
-    # one, which always ends. At the edge a subtotal counts as far first.
+    # one, which always ends. At the edge a subtotal counts as far first. A
+    # miss that is only rounding does not count.
     edge <- limit * s
     enter <- edge * (1 - 1e-9)
     fewest <- Inf
+    seen <- matrix(0, 0L, k)
     repeat {
       r <- z$r
-      wrong <- which(ifelse(far == 0, s > 0 & abs(r) > enter,
-                            far * r < edge * (1 - 1e-9)))
+      wrong <- which(ifelse(far == 0, s > 0 & z$free > pmax(enter, noise),
+                            far * r < pmax(edge, noise) * (1 - 1e-9)))
       if (!length(wrong)) break
       if (rounds == 1000L)
         stop("the weights of the subtotals did not settle")
       if (length(wrong) < fewest) {
         fewest <- length(wrong)
         tries <- 3L
-      } else if (tries > 0L) tries <- tries - 1L else wrong <- max(wrong)
+      } else if (tries > 0L) tries <- tries - 1L else {
+        wrong <- max(wrong)
+        # A state can only come again if rounding decides at the edge: then the
+        # table is the same on both sides of it.
+        if (any(colSums(t(seen) != far) == 0))
+          edge[wrong] <- 2*edge[wrong] + noise[wrong]
+        seen <- rbind(seen, far)
+      }
       back <- wrong[far[wrong] != 0]
       far[wrong] <- sign(r[wrong])
       far[back] <- 0
-      enter[back] <- edge[back] * (1 + 1e-9)
+      enter[back] <- edge[back] * (1 + 1e-9) + noise[back]
       z <- solution(s, far)
       rounds <- rounds + 1L
     }
     # Their variances give the same table and the standard errors.
-    if (any(far != 0)) z <- solution(sqrt(pmax(s^2, s*abs(r)/limit)), 0*far)
+    if (any(far != 0))
+      z <- solution(sqrt(pmax(s^2, abs(far)*s*abs(r)/limit)), 0*far)
   }
   K <- matrix(0, length(y), k)
   if (length(z$near)) K[, z$near] <- tcrossprod(change(z$W$Q), z$W$Y)
@@ -1213,12 +1300,18 @@
     slack <- ifelse(s > 0, Inf,
                     10 * max(tol, 1e-10) * pmax(1, abs(target), most))
     line <- cov$totals$line + cov$update(phi*w)$line
-    errors <- cov$errors(phi*w)
-    step4 <- function(b, s, reports)
-      .subtotals(y, line, errors, L, b, s, limits$lo, limits$hi, reports,
-                 small, pmin(1e4*small, both(slack)))
+    # GRAS misses the totals by its tolerance, which is absolute for sums below
+    # 1: with cells far below 1 such a miss is no rounding.
+    whole <- drop(B$of(abs(offset) + w))
+    miss <- pmin(pmax(abs(target - drop(B$of(offset + y))), 1e-15*whole),
+                 1e-6*whole)
+    errors <- cov$errors(phi*w, miss)
     given <- b_sub - drop(L %*% offset)
-    fine <- step4(given, s_sub, reports)
+    large <- abs(given) + drop(L %*% (abs(offset) + w))
+    step4 <- function(y, b, s, reports)
+      .subtotals(y, line, errors, L, b, s, limits$lo, limits$hi, reports,
+                 small, pmin(1e4*small, both(slack)), large)
+    fine <- step4(y, given, s_sub, reports)
     if (judged && fine$worst)
       notes <- sprintf(paste(
         "subtotals and updated table disagree more than the standard errors",
@@ -1254,7 +1347,28 @@
   }
   wrong <- NULL
   if (any(doubt > 0) && any(s_sub > 0)) {
-    wrong <- .doubt(y, errors, L, given, s_sub, doubt, parts, step4)
+    # A table that fits the subtotals: the cells beyond a limit are moved there,
+    # the others follow as in step 4. A table very far away leaves no digits for
+    # the totals. But if x moves away from y in one direction, its result moves
+    # along a straight line in the end, and two points of this line are enough.
+    within <- function(x, s) {
+      into <- function(x) pmin(pmax(x, limits$lo), limits$hi)
+      moved <- function(x) {
+        if (any(pmax(limits$lo - x, x - limits$hi) > small))
+          x <- step4(x, drop(L %*% x), s, "gls")$x
+        into(x)
+      }
+      if (max(abs(x - y)) <= 2e4*max(w)) return(moved(x))
+      far <- max(abs(x - y)) / (1e4*max(w))
+      one <- moved(y + (x - y)/far)
+      two <- moved(y + 2*(x - y)/far)
+      into(one + (far - 1)*(two - one))
+    }
+    wrong <- .doubt(y, errors, L, given, s_sub, doubt, parts, large, within)
+    if (wrong$near)
+      notes <- c(notes, paste("doubt: too many subtotals depend on each other",
+                              "to add up all patterns of wrong figures, the",
+                              "probabilities are approximate"))
     p <- which(wrong$report + wrong$table > 0.5)
     if (length(p))
       notes <- c(notes, paste("doubtful subtotals (report or table wrong with",

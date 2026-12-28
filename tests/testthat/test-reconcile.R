@@ -156,8 +156,10 @@ test_that("order of lines and units do not matter", {
 step4 <- function(y, cov, phi, L, b, s, lo=rep(-Inf, 20), hi=rep(Inf, 20),
                   reports="gls") {
   om <- phi * abs(y)
-  .subtotals(y, cov$totals$line + cov$update(om)$line, cov$errors(om), L, b, s,
-             lo, hi, reports, rep(1e-12, 20), rep(1e-6, 20))
+  miss <- 1e-15 * drop(.sums(5L, 4L)$of(abs(y)))
+  .subtotals(y, cov$totals$line + cov$update(om)$line, cov$errors(om, miss),
+             L, b, s, lo, hi, reports, rep(1e-12, 20), rep(1e-6, 20),
+             abs(b) + drop(L %*% abs(y)))
 }
 
 test_that("information never increases a standard error under one law", {

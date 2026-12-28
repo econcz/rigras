@@ -1,6 +1,6 @@
 # Version 2.1: doubt, reports="bounded", the message about subtotals that do
 # not fit, and intervals of the cells cut at the known sign.
-# cases3.csv is shared by all ports: inputs and results of 71 calls, one value
+# cases3.csv is shared by all ports: inputs and results of 97 calls, one value
 # per line (k: earlier table, i: row, j: column).
 
 saved <- local({
@@ -48,9 +48,11 @@ named <- function(f, text) {
 }
 far <- function(f) named(f, "disagree more than the standard errors allow")
 doubtful <- function(f) named(f, "doubtful subtotals")
+approximate <- function(f)
+  any(grepl("too many subtotals depend on each other", f$reconcile$notes))
 
 test_that("saved cases of version 2.1 are reproduced", {
-  expect_length(saved, 71L)
+  expect_length(saved, 97L)
   for (n in names(saved)) {
     s <- saved[[n]]
     f <- do.call(igras, s$args)
@@ -58,8 +60,9 @@ test_that("saved cases of version 2.1 are reproduced", {
     near(f$x_seed, s$out$seed, 1e-9, paste(n, "seed"))
     expect_identical(far(f), as.vector(s$out$note_far), info=n)
     expect_identical(doubtful(f), as.vector(s$out$note_doubtful), info=n)
-    for (m in setdiff(names(s$out), c("x", "seed", "note_far",
-                                      "note_doubtful"))) {
+    expect_identical(approximate(f), s$out$note_approximate[1L] == 1, info=n)
+    for (m in setdiff(names(s$out), c("x", "seed", "note_far", "note_doubtful",
+                                      "note_approximate"))) {
       part <- sub("_.*$", "", m)
       near(if (m %in% c("se", "lower", "upper")) f[[m]] else
            if (part %in% c("rows", "cols", "subtotals"))
@@ -218,9 +221,10 @@ test_that("bounded weights solve their problem", {
     limit <- pmin(1.345, 1.96 * s * sqrt(diag(solve(G + diag(s^2)))))
     smaller <- smaller + sum(limit < 1.344)
     om <- .1 * z
-    f <- .subtotals(z, cov$totals$line + cov$update(om)$line, cov$errors(om),
-                    L, b, s, rep(-Inf, 20), rep(Inf, 20), "bounded",
-                    rep(1e-12, 20), rep(1e-6, 20))
+    f <- .subtotals(z, cov$totals$line + cov$update(om)$line,
+                    cov$errors(om, 1e-15*drop(B$of(z))), L, b, s,
+                    rep(-Inf, 20), rep(Inf, 20), "bounded", rep(1e-12, 20),
+                    rep(1e-6, 20), b + size)
     r <- (b - drop(L %*% f$x)) / s
     pull <- drop(crossprod(L, pmin(pmax(r, -limit), limit) / s))
     near(f$x, z + parts[[1L]]$times(pull) + parts[[2L]]$times(pull), 1e-7, "x")

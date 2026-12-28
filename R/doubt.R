@@ -13,10 +13,10 @@
 #
 # Y Y' is the inverse of the covariance matrix of the gaps of the subtotals if
 # all figures are right, and K the gain. C shows what the errors of the flags
-# (variance 1) add to the gaps. With M = C'Y Y'C and v = C'Y Y'gap, rows and
-# columns of the flags that are set, these errors have the covariance matrix
-# O = (I + M)^-1 and the mean a = O v. The log weight of the pattern is
-#   sum(log odds) - log|I + M| / 2 + v'a / 2,
+# (variance 1) add to the gaps. With h = Y'gap and the columns X of Y'C for the
+# flags that are set, these errors have the covariance matrix
+# O = (I + X'X)^-1 and the mean a = O X'h. The log weight of the pattern is
+#   sum(log odds) - log|I + X'X| / 2 - h'(I + X X')^-1 h / 2,
 # and the gaps change by coef * a: coef is minus the additional standard error
 # for a report, and this standard error times s^2/g for the value of the table.
 
@@ -44,8 +44,8 @@
 }
 
 # Flags and states. G: covariance matrix of the sums, s: standard errors of the
-# reports, Y: their rows of Y, h = Y'gap.
-.doubt_model <- function(G, s, Y, h, share) {
+# reports, Y: their rows of Y.
+.doubt_model <- function(G, s, Y, share) {
   m <- length(s)
   g <- diag(G)
   # The same sum, or sums that exact information ties together
@@ -54,7 +54,8 @@
   sums <- sort(unique(first))
   sum <- match(first, sums)
   if (max(tabulate(sum)) > 10L)
-    stop("doubt: more than 10 subtotals report the same sum of cells")
+    stop(paste("doubt: more than 10 subtotals report the same sum of cells,",
+               "or sums that exact totals and subtotals tie together"))
   # Additional standard error of a wrong figure: the same for the reports of a
   # sum and for its value in the table
   more <- sqrt(99*g*(1 + 1/stats::ave(g/s^2, sum)))
@@ -62,11 +63,8 @@
   tables <- if (share[2L] > 0) length(sums) else 0L
   own <- seq_len(reports)
   its <- sums[seq_len(tables)]
-  at <- c(own, its)
-  coef <- c(-more[own], (s^2*more/g)[its])
-  X <- crossprod(Y, cbind(diag(more, m)[, own, drop=FALSE],
-                          G[, its, drop=FALSE]*rep((more/g)[its], each=m)))
-  hat <- G %*% tcrossprod(Y)
+  C <- cbind(diag(more, m)[, own, drop=FALSE],
+             G[, its, drop=FALSE]*rep((more/g)[its], each=m))
   flags <- lapply(seq_along(sums), function(j)
     c(if (reports) which(sum == j), if (tables) reports + j))
   states <- lapply(flags, function(i) {
@@ -75,16 +73,447 @@
                function(a, b) a %/% b %% 2)
     if (tables) rbind(cbind(x, 0), c(numeric(r), 1)) else x
   })
-  member <- matrix(0, length(at), length(sums))
-  for (j in seq_along(flags)) member[flags[[j]], j] <- 1
-  # effect: change of the sums by the errors of the flags, rest: variances of
-  # the sums if all figures are right
-  list(M=crossprod(X), v=drop(crossprod(X, h)),
+  list(X=.trim(crossprod(Y, C), crossprod(abs(Y), abs(C)), 1e-12), C=C,
        odds=stats::qlogis(rep(share, c(reports, tables))), flags=flags,
-       states=states, size=vapply(states, nrow, 1L), member=member,
-       effect=hat[, at, drop=FALSE]*rep(coef, each=m), rest=s^2*diag(hat),
-       X=X, at=at, coef=coef, more=more, sum=sum, reports=reports,
-       tables=tables)
+       states=states, size=vapply(states, nrow, 1L), at=c(own, its),
+       coef=c(-more[own], (s^2*more/g)[its]), more=more, sum=sum,
+       reports=reports, tables=tables)
+}
+
+# Averages over the patterns of the states (one matrix for every sum): the
+# probability p of every flag, its mean error a, the mean gains T of the errors
+# for the combinations h, and for every covariance matrix N of h the mean A of
+# T N T'. The last one of N is that of the own errors of the reports; its A also
+# holds the errors of the flags themselves and the covariances of their errors a
+# between the patterns. lost: see .patterns().
+#
+# The flags are set one by one, first those that are always set (of sums with
+# one state). The vectors of gaps (one row for every combination) are the
+# columns of the later flags, h, and the units, which give the gains.
+.weigh <- function(D, h, N, states) {
+  flags <- length(D$odds)
+  p <- a <- numeric(flags)
+  T <- matrix(0, flags, length(h))
+  last <- length(N)
+  A <- rep(list(matrix(0, flags, flags)), last)
+  size <- vapply(states, nrow, 1L)
+  open <- which(size > 1L)
+  fixed <- unlist(lapply(which(size == 1L), function(j)
+    D$flags[[j]][states[[j]][1L, ] == 1]))
+  # Those that can change: sum by sum, the last flag of a sum first
+  other <- unlist(lapply(D$flags[open], rev))
+  all <- c(fixed, other)
+  if (!length(all)) return(list(p=p, a=a, T=T, A=A, lost=0))
+  k <- length(h)
+  V <- cbind(D$X[, all, drop=FALSE], h, diag(k), deparse.level=0L)
+  V <- lapply(seq_len(k), function(i) V[i, , drop=FALSE])
+  N[[last]] <- N[[last]] - diag(k)
+  set <- list()
+  for (j in seq_along(fixed)) {
+    set[[j]] <- .set(V, 2:ncol(V[[1L]]))
+    V <- set[[j]]$V
+  }
+  x <- if (length(other))
+    .patterns(do.call(rbind, V), N, D$odds[other], size[open],
+              lengths(D$flags[open])) else
+    list(p=numeric(), M=array(0, c(1L, k + 1L, 0L)),
+         A=array(0, c(1L, last, 0L, 0L)), lost=0)
+  M <- x$M
+  B <- x$A
+  for (j in rev(seq_along(fixed))) {
+    y <- .behind(set[[j]], M, B, N)
+    f <- dim(M)[3L]
+    M <- array(c(y$new, M), c(1L, k + 1L, f + 1L))
+    C <- array(0, c(1L, last, f + 1L, f + 1L))
+    C[, , -1L, -1L] <- B
+    C[, , 1L, -1L] <- C[, , -1L, 1L] <- y$cross
+    C[, , 1L, 1L] <- y$own
+    B <- C
+  }
+  p[all] <- c(rep(1, length(fixed)), x$p)
+  a[all] <- M[1L, 1L, ]
+  T[all, ] <- t(matrix(M[1L, -1L, ], k))
+  for (q in seq_len(last)) A[[q]][all, all] <- B[1L, q, , ]
+  list(p=p, a=a, T=T, A=A, lost=x$lost)
+}
+
+# Sets the flag of the first column. V: for every combination a matrix nodes x
+# vectors. The flag with the column x has d = 1 + |x|^2. It finds the error
+# a = x'v/d in every vector v. Then the vectors keep are multiplied by
+# (I + x x')^(-1/2): this is what the flag leaves of them. The gaps of precise
+# subtotals are so large that differences of squares would lose all digits. So v
+# is divided into the multiple r of x that meets the largest element of x, and
+# the rest, which is exactly 0 there.
+.set <- function(V, keep) {
+  x <- matrix(unlist(lapply(V, function(v) v[, 1L])), ncol=length(V))
+  i <- max.col(abs(x), "first")
+  r <- q <- 0*V[[1L]]
+  for (k in seq_along(V)) {
+    on <- i == k
+    r[on, ] <- V[[k]][on, ] / x[on, k]
+  }
+  r[x[cbind(seq_along(i), i)] == 0, ] <- 0
+  for (k in seq_along(V)) {
+    u <- V[[k]] - x[, k]*r
+    u[i == k, ] <- 0
+    q <- q + x[, k]*u
+    V[[k]] <- u[, keep, drop=FALSE]
+  }
+  size <- rowSums(x^2)
+  d <- 1 + size
+  f <- r[, keep, drop=FALSE]/sqrt(d) - q[, keep, drop=FALSE]/(d + sqrt(d))
+  list(a=(q + size*r)/d, d=d,
+       V=lapply(seq_along(V), function(k) V[[k]] + x[, k]*f))
+}
+
+# A flag that is set (y: result of .set for some nodes) with the averages M and
+# A of the f later ones: its error and its gains (new), the products of its
+# gains with each other (own) and with those of the later flags (cross) for
+# every matrix of N
+.behind <- function(y, M, A, N) {
+  nodes <- length(y$d)
+  last <- length(N)
+  m <- ncol(N[[1L]])
+  f <- dim(M)[3L]
+  later <- seq_len(f)
+  g <- y$a[, 1L + later, drop=FALSE]
+  b <- y$a[, 1L + f + seq_len(m + 1L), drop=FALSE]
+  bN <- lapply(N, function(N) b[, -1L, drop=FALSE] %*% N)
+  times <- function(b) matrix(unlist(lapply(bN, function(y)
+    rowSums(y * b[, -1L, drop=FALSE]))), nodes, last)
+  new <- b
+  own <- times(b)
+  own[, last] <- own[, last] + 1/y$d
+  cross <- array(0, c(nodes, last, f))
+  for (v in later) {
+    z <- matrix(M[, , v], nodes, m + 1L)
+    new <- new - g[, v]*z
+    cross[, , v] <- times(z)
+    own <- own - g[, v]*matrix(cross[, , v], nodes, last)
+  }
+  for (v in later) cross <- cross - g[, v]*as.vector(A[, , v, ])
+  for (v in later) own <- own - g[, v]*matrix(cross[, , v], nodes, last)
+  list(new=new, own=own, cross=cross)
+}
+
+# The averages for the flags of the first columns of V. odds: their log odds,
+# size: number of states of the sums, bits: number of their flags, N: covariance
+# matrices of the units. The log weight of a pattern is the sum of
+# odds - log(d)/2 over its flags minus |v|^2/2 for what they leave of the gaps
+# h. The patterns form a tree with one level for every flag: a node has one way
+# without the flag and one with it. All nodes of a level are calculated at the
+# same time, and the averages on the way back. The number of a pattern has one
+# binary digit for each flag.
+#
+# Up to 3^13 patterns are all weighed, of more only the probable ones: see
+# .probable(). At most the 3^11 patterns with the largest weights are averaged,
+# and none with a log weight of 20 less than the best one. lost: share of the
+# weight that is not averaged or not followed.
+.patterns <- function(V, N, odds, size, bits) {
+  n <- length(odds)
+  k <- ncol(N[[1L]])
+  last <- length(N)
+  # What no flag can change is the same in all patterns
+  V <- .compact(V, n)
+  turn <- V[, n + 1L + seq_len(k), drop=FALSE]
+  N <- lapply(N, function(N) turn %*% N %*% t(turn))
+  m <- nrow(V)
+  V <- lapply(seq_len(m), function(i)
+    matrix(c(V[i, seq_len(n + 1L)], seq_len(m) == i), 1L))
+  rows <- function(V, i, j=seq_len(ncol(V[[1L]])))
+    lapply(V, function(v) v[i, j, drop=FALSE])
+  parts <- function(i, V) split(i, (seq_along(i) - 1L) %/%
+                                  max(1, 2^18 %/% (m * ncol(V[[1L]]))))
+  # The tree of the patterns no (in ascending order): for every flag a matrix
+  # with a row for every node. It holds the node to which the way without the
+  # flag leads, and the one with it, or 0 if no pattern takes this way.
+  tree <- function(no) {
+    way <- list()
+    for (j in rev(seq_len(n))) {
+      up <- no %/% 2
+      new <- c(TRUE, diff(up) > 0)
+      way[[j]] <- matrix(0, sum(new), 2L)
+      way[[j]][cbind(cumsum(new), no %% 2 + 1)] <- seq_along(no)
+      no <- up[new]
+    }
+    way
+  }
+  # Log weights of the patterns of a tree after the nodes i of the flag j, which
+  # have the log weights s before it: a row (pattern, log weight) for each
+  scan <- function(way, V, j, i, s) {
+    if (j > n)
+      return(cbind(i, s - Reduce(`+`, lapply(V, function(v) v[, 1L]^2))/2))
+    on <- parts(seq_along(i), V)
+    if (length(on) > 1L)
+      return(do.call(rbind, lapply(on, function(on)
+        scan(way, rows(V, on), j, i[on], s[on]))))
+    to <- way[[j]][i, , drop=FALSE]
+    off <- which(to[, 1L] > 0)
+    on <- which(to[, 2L] > 0)
+    keep <- 2:ncol(V[[1L]])
+    y <- .set(rows(V, on), keep)
+    scan(way, Map(rbind, rows(V, off, keep), y$V), j + 1L,
+         c(to[off, 1L], to[on, 2L]), c(s[off], s[on] + odds[j] - log(y$d)/2))
+  }
+  weights <- function(no) {
+    x <- scan(tree(no), rows(V, 1L, seq_len(n + 1L)), 1L, 1, 0)
+    x[order(x[, 1L]), 2L]
+  }
+  unit <- 2^(sum(bits) - cumsum(bits))
+  total <- prod(size)
+  lost <- 0
+  if (total <= 3^13 + 0.5) {
+    no <- 0
+    for (j in seq_along(size))
+      no <- as.vector(outer((seq_len(size[j]) - 1)*unit[j], no, `+`))
+  }
+  if (total > 3^11 + 0.5) {
+    x <- if (total <= 3^13 + 0.5) list(no=no, logs=weights(no), done=TRUE) else
+      .probable(size, bits, unit, weights)
+    least <- max(x$logs) - 20
+    if (sum(x$logs >= least) > 3^11)
+      least <- sort(x$logs, decreasing=TRUE)[3^11 + 1] + 1e-6
+    w <- exp(x$logs - max(x$logs))
+    lost <- sum(w[x$logs < least | !x$done])/sum(w)
+    no <- sort(x$no[x$logs >= least])
+  }
+  way <- tree(no)
+  # Averages over the patterns after the nodes i of the flag j
+  walk <- function(V, j, i) {
+    nodes <- length(i)
+    if (j > n)
+      return(list(l=-Reduce(`+`, lapply(V, function(v) v[, 1L]^2))/2,
+                  p=matrix(0, nodes, 0L), M=array(0, c(nodes, m + 1L, 0L)),
+                  A=array(0, c(nodes, last, 0L, 0L))))
+    on <- parts(seq_len(nodes), V)
+    if (length(on) > 1L) {
+      x <- lapply(on, function(on) walk(rows(V, on), j, i[on]))
+      join <- function(name) {
+        y <- lapply(x, `[[`, name)
+        array(do.call(rbind, lapply(y, function(z) matrix(z, nrow(z)))),
+              c(nodes, dim(y[[1L]])[-1L]))
+      }
+      return(list(l=unlist(lapply(x, `[[`, "l")), p=join("p"), M=join("M"),
+                  A=join("A")))
+    }
+    to <- way[[j]][i, , drop=FALSE]
+    off <- which(to[, 1L] > 0)
+    on <- which(to[, 2L] > 0)
+    # Behind the flag stand the f later ones, h and the units.
+    f <- n - j
+    keep <- if (f) 2:ncol(V[[1L]]) else 2L
+    y <- .set(rows(V, on), keep)
+    x <- walk(Map(rbind, rows(V, off, keep), y$V), j + 1L,
+              c(to[off, 1L], to[on, 2L]))
+    # Weights of the two ways
+    l <- matrix(-Inf, nodes, 2L)
+    without <- seq_along(off)
+    with <- length(off) + seq_along(on)
+    l[off, 1L] <- x$l[without]
+    l[on, 2L] <- x$l[with] + odds[j] - log(y$d)/2
+    top <- pmax(l[, 1L], l[, 2L])
+    w <- exp(l - top)
+    total <- w[, 1L] + w[, 2L]
+    w <- w/total
+    # Averages of both ways
+    flag <- .behind(y, x$M[with, , , drop=FALSE],
+                    x$A[with, , , , drop=FALSE], N)
+    later <- seq_len(f)
+    p <- matrix(0, nodes, f + 1L)
+    M <- array(0, c(nodes, m + 1L, f + 1L))
+    A <- array(0, c(nodes, last, f + 1L, f + 1L))
+    p[off, 1L + later] <- w[off, 1L]*x$p[without, ]
+    p[on, 1L + later] <- p[on, 1L + later] + w[on, 2L]*x$p[with, ]
+    p[, 1L] <- w[, 2L]
+    M[off, , 1L + later] <- w[off, 1L]*x$M[without, , ]
+    M[on, , 1L + later] <- M[on, , 1L + later] + w[on, 2L]*x$M[with, , ]
+    M[on, , 1L] <- w[on, 2L]*flag$new
+    A[off, , 1L + later, 1L + later] <- w[off, 1L]*x$A[without, , , ]
+    A[on, , 1L + later, 1L + later] <- A[on, , 1L + later, 1L + later] +
+      w[on, 2L]*x$A[with, , , ]
+    A[on, , 1L, 1L + later] <- A[on, , 1L + later, 1L] <- w[on, 2L]*flag$cross
+    A[on, , 1L, 1L] <- w[on, 2L]*flag$own
+    # Difference between the errors of the two ways
+    e <- matrix(0, nodes, f + 1L)
+    e[off, 1L + later] <- -x$M[without, 1L, ]
+    e[on, 1L + later] <- e[on, 1L + later] + x$M[with, 1L, ]
+    e[on, 1L] <- flag$new[, 1L]
+    e[w[, 1L] == 0 | w[, 2L] == 0, ] <- 0
+    for (v in seq_len(f + 1L))
+      A[, last, , v] <- A[, last, , v] + w[, 1L]*w[, 2L]*e[, v]*e
+    list(l=top + log(total), p=p, M=M, A=A)
+  }
+  x <- walk(V, 1L, 1)
+  M <- array(0, c(1L, k + 1L, n))
+  M[1L, 1L, ] <- x$M[1L, 1L, ]
+  M[1L, -1L, ] <- crossprod(turn, matrix(x$M[1L, -1L, ], m))
+  list(p=as.vector(x$p), M=M, A=x$A, lost=lost)
+}
+
+# States that are near to a state of a sum with n states, a row for each state
+# (see .doubt_model for their order). Up to five: all other states. More: those
+# that change the flag of one report, and the one in which the table is wrong,
+# which has no reports wrong or all of them as near states.
+.near <- function(n) {
+  k <- seq_len(n)
+  if (n <= 5L) return((outer(k, seq_len(n - 1L), `+`) - 1L) %% n + 1L)
+  r <- floor(log2(n))
+  bit <- 2^(seq_len(r) - 1)
+  x <- outer(k - 1, bit, function(a, b) a + b - 2*b*(a %/% b %% 2)) + 1
+  if (n == 2^r) return(x)
+  x <- cbind(x, n)
+  x[n, ] <- c(1, rep(n - 1, r))
+  x
+}
+
+# The probable ones of too many patterns. size: number of states of the sums,
+# bits: number of their flags, unit: what a state adds to the number of a
+# pattern, weights: function with the log weights of patterns.
+#
+# A near pattern changes one sum to a near state. The search starts from the
+# pattern without a wrong figure and follows good patterns: it weighs all that
+# are near to them, first those of the best pattern, then of all patterns
+# within 5, 10, 15 and 20 of the best one. A pattern that is better than all
+# near ones is a peak. Other peaks can differ in many sums, and all patterns in
+# between can be improbable. So the search also takes all states of one sum in
+# every peak, and climbs: it changes one sum, and then others, as long as this
+# makes the pattern better. At most 3^13 patterns are weighed, the best ones are
+# followed first, and patterns with equal weights together: their order would
+# depend on rounding. Returns the numbers of the patterns, their log weights,
+# and which ones have been followed (done).
+.probable <- function(size, bits, unit, weights) {
+  most <- 3^13
+  near <- lapply(size, .near)
+  of <- rep(seq_along(size), vapply(near, ncol, 1L))
+  state <- function(no, j) no %/% unit[j] %% 2^bits[j]
+  around <- function(no) do.call(cbind, lapply(seq_along(size), function(j) {
+    k <- state(no, j)
+    no + (near[[j]][k + 1, , drop=FALSE] - 1 - k)*unit[j]
+  }))
+  step <- function(l) 1e-9*pmax(1, abs(l))
+  no <- numeric()
+  logs <- numeric()
+  done <- peak <- logical()
+  # Weighs new patterns if there is room for them
+  add <- function(new) {
+    new <- sort(unique(new[!new %in% no]))
+    n <- length(new)
+    if (length(no) + n > most) return(FALSE)
+    if (n) {
+      no <<- c(no, new)
+      logs <<- c(logs, weights(new))
+      done <<- c(done, logical(n))
+      peak <<- c(peak, logical(n))
+    }
+    TRUE
+  }
+  # From the peaks at: FALSE if there is no room
+  climb <- function(at) {
+    all <- unlist(lapply(which(size > 5L), function(j)
+      outer(at - state(at, j)*unit[j], (seq_len(size[j]) - 1)*unit[j], `+`)))
+    x <- around(at)
+    if (!add(c(all, x))) return(FALSE)
+    fixed <- rep(of, each=length(at))
+    at <- as.vector(x)
+    l <- logs[match(at, no)]
+    while (length(at)) {
+      x <- around(at)
+      stay <- outer(fixed, of, `==`)
+      x[stay] <- at[row(x)[stay]]
+      if (!add(x)) return(FALSE)
+      y <- matrix(logs[match(x, no)], length(at))
+      i <- max.col(y, "first")
+      top <- y[cbind(seq_along(at), i)]
+      on <- which(top > l + step(l))
+      i <- max.col(y >= top - step(top), "first")
+      at <- x[cbind(on, i[on])]
+      l <- top[on]
+      fixed <- fixed[on]
+    }
+    TRUE
+  }
+  add(0)
+  for (window in c(1e-6, 5, 10, 15, 20)) repeat {
+    good <- logs >= max(logs) - window
+    now <- which(good & !done)
+    if (length(now)) {
+      room <- (most - length(no)) %/% length(of)
+      if (length(now) > room) {
+        if (room < most/1000)
+          return(list(no=no, logs=logs, done=done))
+        least <- sort(logs[now], decreasing=TRUE)[room + 1]
+        now <- now[logs[now] > least + 1e-6]
+        if (!length(now)) return(list(no=no, logs=logs, done=done))
+      }
+      x <- around(no[now])
+      add(x)
+      done[now] <- TRUE
+      y <- matrix(logs[match(x, no)], length(now))
+      l <- logs[now]
+      peak[now] <- y[cbind(seq_along(now), max.col(y, "first"))] <= l + step(l)
+      next
+    }
+    now <- which(good & peak)
+    if (!length(now)) break
+    portion <- max(1, most %/% length(of)^2)
+    if (length(now) > portion)
+      now <- now[order(-round(1e6*logs[now]), no[now])][seq_len(portion)]
+    peak[now] <- FALSE
+    if (!climb(no[now])) {
+      done[now] <- FALSE
+      return(list(no=no, logs=logs, done=done))
+    }
+  }
+  list(no=no, logs=logs, done=done)
+}
+
+# Orthogonal steps (Householder) after which only the rows that are returned
+# have values in the first n columns of V. With the largest column and the
+# largest element of it first, rows of very different size keep their digits.
+.compact <- function(V, n) {
+  open <- seq_len(nrow(V))
+  left <- seq_len(n)
+  done <- integer()
+  while (length(open) && length(left)) {
+    j <- which.max(colSums(V[open, left, drop=FALSE]^2))
+    x <- V[open, left[j]]
+    i <- which.max(abs(x))
+    if (x[i] == 0) break
+    x[i] <- x[i] + sign(x[i])*sqrt(sum(x^2))
+    now <- V[open, , drop=FALSE]
+    size <- 2/sum(x^2)
+    whole <- abs(now) + abs(x) %o% drop(crossprod(abs(x), abs(now)))*size
+    V[open, ] <- .trim(now - x %o% drop(crossprod(x, now))*size, whole)
+    V[open[-i], left[j]] <- 0
+    done <- c(done, open[i])
+    open <- open[-i]
+    left <- left[-j]
+  }
+  V[done, , drop=FALSE]
+}
+
+# ---- More patterns than can be added up ----------------------------------
+
+# The search for the most probable pattern and the comparison of the sums with
+# each other use M = X'X and v = X'h, which are quick to change but lose digits
+# if subtotals are very precise. So here (f, Y, h) their standard errors are at
+# least 1/100 of that of the table. on: rows of the reports in Y, effect: change
+# of the sums by the errors of the flags, rest: variances of the sums if all
+# figures are right
+.rough <- function(D, G, f, Y, on, h) {
+  m <- length(f)
+  g <- diag(G)
+  X <- crossprod(Y[on, , drop=FALSE], D$C)
+  hat <- G %*% tcrossprod(Y[on, , drop=FALSE])
+  tables <- D$reports + seq_len(D$tables)
+  coef <- D$coef
+  coef[tables] <- (f^2*D$more/g)[D$at[tables]]
+  member <- matrix(0, length(D$at), length(D$flags))
+  for (j in seq_along(D$flags)) member[D$flags[[j]], j] <- 1
+  c(list(M=crossprod(X), v=drop(crossprod(X, h)), member=member,
+         effect=hat[, D$at, drop=FALSE]*rep(coef, each=m), rest=f^2*diag(hat),
+         R=crossprod(X, t(Y))),
+    D[c("odds", "flags", "states", "size")])
 }
 
 # One pattern as the base (state at[j] of the sum j). The others are described
@@ -273,126 +702,123 @@
   list(base=base, one=one, two=two, ij=ij, ends=ends)
 }
 
-# Patterns of the sums on that count, the other sums as in the base. From the
-# known ones all changes of one sum are looked at, first from patterns with at
-# least 1/10 of the largest weight, then 1/100 and so on, until there are 4096.
-.window <- function(D, found, on) {
+# Averages over the patterns as in .weigh(), which does all of it for up to 3^13
+# patterns. With at most 50 flags (the number of a pattern has a binary digit
+# for each) it takes the probable patterns if they hold all but 0.001 of the
+# weight. Otherwise the sums are divided into groups. The link of two sums is
+# the largest difference between their joint result, the others as in the base,
+# and that of the two one by one: probability, mean of a sum (in standard
+# errors), standard error (relative). Some patterns with two or more changed
+# sums are more probable than their parts: their sums are linked by the
+# probability of the pattern, and with every other sum by what the pattern
+# changes for it. Links above 0.001 lead to one group, the largest ones first
+# and equal ones together, as long as the group has at most 3^13 patterns. All
+# patterns of a group are added up, the other sums as in the base. The changes
+# that the groups bring are added; two sums of different groups add what they
+# change together beyond the two one by one. The groups are not used if one of
+# their probabilities differs from that of the probable patterns by more than
+# twice the weight that these have lost. rough: function with the result of
+# .rough(), S: covariance matrices of the gaps. Returns also the change (more)
+# of the gains by the pairs of sums, and near: the averages are only
+# approximate. More than 0.001 of the weight is lost then, or two groups have a
+# link above 0.001 or sums that change the weights of each other (.coupled).
+.average <- function(D, h, N, rough, S) {
+  most <- 13*log(3) + 1e-9
+  whole <- if (length(D$odds) <= 50L) .weigh(D, h, N, D$states)
+  if (!is.null(whole) &&
+      (whole$lost <= 0.001 || sum(log(D$size)) <= most))
+    return(c(whole, near=whole$lost > 0.001))
+  rough <- rough()
+  found <- .search(rough)
   base <- found$base
-  from <- (cumsum(D$size) - D$size)[on]
-  look <- function(to) .changed(base, as.integer(unlist(base$sets[from + to])))
-  K <- list(base$at[on])
-  for (to in found$ends) if (all(which(to != base$at) %in% on))
-    K <- c(K, list(to[on]))
-  for (q in which(found$ij[, 1L] %in% on & found$ij[, 2L] %in% on)) {
-    size <- D$size[found$ij[q, 1L]]
-    for (r in which(.logs(found$two[[q]]) >= log(1e-8)) - 1L)
-      K <- c(K, list(replace(base$at[on], match(found$ij[q, ], on),
-                             c(r %% size, r %/% size) + 1L)))
-  }
-  keys <- function(K) vapply(K, paste, "", collapse=" ")
-  K <- K[!duplicated(keys(K))]
-  key <- keys(K)
-  x <- lapply(K, look)
-  l <- .logs(x)
-  open <- rep(TRUE, length(l))
-  for (cut in 10^-(1:8)) repeat {
-    i <- which(open & l >= max(l) + log(cut))
-    if (!length(i)) break
-    open[i] <- FALSE
-    more <- unlist(lapply(K[i], function(to)
-      unlist(lapply(seq_along(on), function(j)
-        lapply(seq_len(D$size[on[j]]), function(k) replace(to, j, k))),
-        recursive=FALSE)), recursive=FALSE)
-    new <- keys(more)
-    keep <- !duplicated(new) & !new %in% key
-    if (length(l) + sum(keep) > 4096L) return(x)
-    more <- more[keep]
-    y <- lapply(more, look)
-    K <- c(K, more)
-    key <- c(key, new[keep])
-    x <- c(x, y)
-    l <- c(l, .logs(y))
-    open <- c(open, rep(TRUE, length(y)))
-  }
-  x
-}
-
-# Averages over the patterns: probability p and mean error a of every flag,
-# mean O of the covariance matrices, and for every matrix h of H the mean A of
-# O h O, to the last one of which the covariance matrix of a between the
-# patterns is added.
-#
-# Up to 4096 patterns are all added up. Otherwise the sums are divided into
-# groups. The link of two sums is the largest difference between their joint
-# result, the others as in the base, and that of the two one by one:
-# probability, mean of a sum (in standard errors), standard error (relative).
-# Links above 0.01 lead to one group. Within a group the patterns are added up,
-# all of them (up to 256) or those that count. The changes that the groups
-# bring are added; two sums of different groups add what they change together
-# beyond the two one by one.
-.average <- function(D, H) {
-  n <- length(D$v)
+  ij <- found$ij
   from <- cumsum(D$size) - D$size
-  every <- function(on) {
-    k <- as.matrix(expand.grid(lapply(D$size[on], seq_len)))
-    lapply(seq_len(nrow(k)), function(r)
-      .changed(base, as.integer(unlist(base$sets[from[on] + k[r, ]]))))
+  no <- sequence(D$size)
+  one <- lapply(seq_along(D$size), function(j)
+    found$one[from[j] + seq_len(D$size[j])])
+  p1 <- lapply(one, .chance)
+  p2 <- lapply(found$two, .chance)
+  e1 <- Map(function(x, p) .moved(base, x, p), one, p1)
+  # Largest change e of a sum: v is its variance
+  far <- function(e, v)
+    max(abs(e[, 1L])/sqrt(v), abs(e[, 2L])/(2*v))
+  link <- matrix(0, length(one), length(one))
+  l1 <- .logs(found$one)
+  step <- 1e-9*max(1, abs(base$l))
+  joint <- found$ends
+  for (q in seq_along(p2)) {
+    i <- ij[q, 1L]
+    j <- ij[q, 2L]
+    e <- .moved(base, found$two[[q]], p2[[q]])
+    link[i, j] <- max(
+      sum(abs(p2[[q]] - as.vector(outer(p1[[i]], p1[[j]]))))/2,
+      far(e - e1[[i]] - e1[[j]], base$rest + e[, 2L]))
+    l2 <- .logs(found$two[[q]])
+    for (r in which(l2 > log(0.001))) {
+      at <- c(from[i] + (r - 1L) %% D$size[i],
+              from[j] + (r - 1L) %/% D$size[i]) + 1L
+      if (l2[r] > max(l1[at]) + step)
+        joint <- c(joint, list(replace(base$at, c(i, j), no[at])))
+    }
   }
-  # Patterns x with the probabilities p, counted several times
-  used <- function(x, p=.chance(x), times=1) list(list(x=x, p=p, times=times))
-  if (sum(log(D$size)) <= log(4096) + 1e-9) {
-    base <- .base(D, rep(1L, length(D$size)))
-    use <- used(every(seq_along(D$size)))
-  } else {
-    found <- .search(D)
-    base <- found$base
-    ij <- found$ij
-    one <- lapply(seq_along(D$size), function(j)
-      found$one[from[j] + seq_len(D$size[j])])
-    p1 <- lapply(one, .chance)
-    p2 <- lapply(found$two, .chance)
-    e1 <- Map(function(x, p) .moved(base, x, p), one, p1)
-    # Largest change e of a sum: v is its variance
-    most <- function(e, v)
-      max(abs(e[, 1L])/sqrt(v), abs(e[, 2L])/(2*v))
-    link <- vapply(seq_along(p2), function(q) {
-      i <- ij[q, 1L]
-      j <- ij[q, 2L]
-      e <- .moved(base, found$two[[q]], p2[[q]])
-      max(sum(abs(p2[[q]] - as.vector(outer(p1[[i]], p1[[j]]))))/2,
-          most(e - e1[[i]] - e1[[j]], base$rest + e[, 2L]))
-    }, 0)
-    for (to in found$ends) {
-      x <- .changed(base, as.integer(unlist(base$sets[from + to])))
-      p <- stats::plogis(x$l)
-      e <- .moved(base, list(x), p)
-      on <- to != base$at
-      q <- on[ij[, 1L]] & on[ij[, 2L]]
-      link[q] <- pmax(link[q], p, most(e, base$rest + e[, 2L]))
+  for (to in joint) {
+    x <- list(.changed(base, as.integer(unlist(base$sets[from + to]))))
+    p <- stats::plogis(x[[1L]]$l)
+    if (p <= 0.001) next
+    on <- to != base$at
+    e <- .moved(base, x, p)
+    link[on, on] <- pmax(link[on, on], p, far(e, base$rest + e[, 2L]))
+    there <- .base(rough, to)
+    for (k in which(!on)) {
+      x <- lapply(there$sets[from[k] + seq_len(D$size[k])], .changed,
+                  base=there)
+      q <- .chance(x)
+      e <- .moved(there, x, q) - e1[[k]]
+      link[k, on] <- pmax(link[k, on], p*max(sum(abs(q - p1[[k]]))/2,
+                                             far(e, base$rest + e1[[k]][, 2L])))
     }
-    group <- seq_along(one)
-    room <- log(D$size)
-    for (q in which(link > 0.01)) {
-      k <- sort(group[ij[q, ]])
-      if (k[1L] == k[2L]) next
-      group[group == k[2L]] <- k[1L]
-      room[k[1L]] <- room[k[1L]] + room[k[2L]]
-    }
-    use <- list()
-    for (k in unique(group)) {
-      on <- which(group == k)
-      use <- c(use, used(if (length(on) == 1L) one[[on]] else
-                         if (room[k] <= log(256) + 1e-9) every(on) else
-                           .window(D, found, on)))
-    }
-    left <- which(link > 1e-6 & group[ij[, 1L]] != group[ij[, 2L]])
-    for (q in left) use <- c(use, used(found$two[[q]], p2[[q]]))
-    times <- tabulate(ij[left, ], length(one))
-    for (j in which(times > 0L))
-      use <- c(use, used(one[[j]], p1[[j]], -times[j]))
   }
+  link <- pmax(link, t(link))
+  group <- seq_along(one)
+  open <- which(link > 0.001 & lower.tri(link), arr.ind=TRUE)
+  size <- link[open]
+  while (length(size)) {
+    now <- size >= max(size)*(1 - 1e-6)
+    new <- group
+    for (q in which(now)) {
+      k <- sort(new[open[q, ]])
+      new[new == k[2L]] <- k[1L]
+    }
+    for (k in unique(new)) {
+      on <- new == k
+      if (sum(log(D$size[on])) <= most) group[on] <- k
+    }
+    open <- open[!now, , drop=FALSE]
+    size <- size[!now]
+  }
+  # The base, and what every group changes
+  still <- Map(function(x, i) x[i, , drop=FALSE], D$states, base$at)
+  start <- all <- .weigh(D, h, N, still)
+  lost <- max(link * outer(group, group, "!="))
+  for (k in unique(group)) {
+    states <- still
+    states[group == k] <- D$states[group == k]
+    x <- .weigh(D, h, N, states)
+    lost <- max(lost, x$lost)
+    all <- list(p=all$p + x$p - start$p, a=all$a + x$a - start$a,
+                T=all$T + x$T - start$T,
+                A=Map(function(a, b, c) a + b - c, all$A, x$A, start$A))
+  }
+  left <- which(link[ij] > 1e-6 & group[ij[, 1L]] != group[ij[, 2L]])
+  used <- function(x, p, times=1) list(list(x=x, p=p, times=times))
+  use <- list()
+  for (q in left) use <- c(use, used(found$two[[q]], p2[[q]]))
+  times <- tabulate(ij[left, ], length(one))
+  for (j in which(times > 0L))
+    use <- c(use, used(one[[j]], p1[[j]], -times[j]))
+  n <- length(D$odds)
   p <- mean <- numeric(n)
-  N <- between <- matrix(0, n, n)
+  O <- between <- matrix(0, n, n)
   for (u in use) {
     first <- numeric(n)
     for (r in which(u$p > 1e-12)) {
@@ -403,82 +829,105 @@
       p[U] <- p[U] + w
       mean[U] <- mean[U] + w*x$b
       first[U] <- first[U] + u$p[r]*x$b
-      N[U, U] <- N[U, U] + w*x$N
+      O[U, U] <- O[U, U] + w*x$N
       between[U, U] <- between[U, U] + w*tcrossprod(x$b)
     }
     U <- which(first != 0)
     between[U, U] <- between[U, U] - u$times*tcrossprod(first[U])
   }
   back <- base$back
-  A <- lapply(H, function(h) {
-    near <- crossprod(back, h %*% back)
-    A <- matrix(0, n, n)
+  last <- length(N)
+  A <- lapply(seq_len(last), function(q) {
+    H <- rough$R %*% S[[q]] %*% t(rough$R)
+    if (q == last) H <- H + diag(n)
+    near <- crossprod(back, H %*% back)
+    A <- if (q == last) between else matrix(0, n, n)
     for (u in use) for (r in which(u$p > 1e-12)) {
       x <- u$x[[r]]
       U <- x$U
       if (length(U)) A[U, U] <- A[U, U] +
         u$times*u$p[r]*(x$N %*% near[U, U, drop=FALSE] %*% x$N)
     }
-    side <- base$O %*% h %*% back %*% tcrossprod(N, back)
-    base$O %*% h %*% base$O + side + t(side) + back %*% tcrossprod(A, back)
+    side <- base$O %*% H %*% back %*% tcrossprod(O, back)
+    side + t(side) + back %*% tcrossprod(A, back)
   })
-  last <- length(H)
-  A[[last]] <- A[[last]] + back %*% tcrossprod(between, back)
-  list(p=pmin(pmax(ifelse(base$z == 1, 1 - p, p), 0), 1),
-       a=base$a + drop(back %*% mean), O=base$O + back %*% tcrossprod(N, back),
-       A=A)
+  p <- pmin(pmax(all$p + ifelse(base$z == 1, -p, p), 0), 1)
+  if (!is.null(whole) && max(abs(whole$p - p)) > 2*whole$lost)
+    return(c(whole, near=TRUE))
+  list(p=p, a=all$a + drop(back %*% mean), T=all$T,
+       more=back %*% tcrossprod(O, back) %*% rough$R, A=Map(`+`, all$A, A),
+       near=lost > 0.001 ||
+         any(.coupled(rough, base) & outer(group, group, "!=")))
 }
 
-# The subtotals b (standard errors s, cells L) and the balanced table y with its
-# errors (as independent ones). sources: result of .sources(), step4: step 4 for
-# other subtotals. Returns the probabilities that a report or the value of the
-# table is wrong, the mean x of all patterns within the limits of the cells, and
-# what .doubt_errors() needs.
-.doubt <- function(y, errors, L, b, s, share, sources, step4) {
+# The subtotals b (standard errors s, cells L, size of the values size) and the
+# balanced table y with its errors (as independent ones). sources: result of
+# .sources(), within: moves a table into the limits of the cells, given the
+# standard errors of the subtotals. Returns the probabilities that a report or
+# the value of the table is wrong, the mean x of all patterns, and what
+# .doubt_errors() needs.
+.doubt <- function(y, errors, L, b, s, share, sources, size, within) {
   k <- length(b)
   A <- errors$into(t(L))
   use <- colSums(errors$of(A)^2) > 0
   part <- seq_len(errors$number)
-  change <- function(e) drop(errors$out(e[part, , drop=FALSE]) * errors$free)
   gap <- b - drop(L %*% y)
+  p <- which(s > 0 & abs(gap) > 1e100)
+  if (length(p))
+    stop(sprintf(paste("doubt: subtotal %d is too far from the table, check",
+                       "its value and its unit"), p[1L]))
+  noise <- errors$noise(A, size)
   sure <- which(use & s == 0)
   open <- which(use & s > 0)
-  # What the exact subtotals leave: gaps d of the others, errors E and
-  # variances g of their sums
+  both <- c(sure, open)
+  change <- function(W)
+    tcrossprod(errors$out(W$Q[part, , drop=FALSE]) * errors$free, W$Y)
+  # What the exact subtotals leave of the others: errors E, variances g, gaps d
   W <- .settle(A[, sure, drop=FALSE], s[sure], errors)
   E <- .pulled(W, A[, open, drop=FALSE])$e[part, , drop=FALSE]
-  x <- y + change(W$Q %*% crossprod(W$Y, gap[sure]))
-  d <- (b - drop(L %*% x))[open]
   g <- colSums(E^2)
+  d <- (gap - drop(L %*% (change(W) %*% gap[sure])))[open]
   # Smaller standard errors of the reports would only cost digits.
   f <- s
-  f[open] <- pmax(s[open], 1e-4*sqrt(g), 1e-4*abs(d)*(g > 0))
-  both <- c(sure, open)
-  W <- .settle(A[, both, drop=FALSE], f[both], errors)
-  Y <- matrix(0, k, ncol(W$Y))
-  Y[both, ] <- W$Y
-  h <- drop(crossprod(Y, gap))
+  f[open] <- pmax(s[open], 1e-6*sqrt(g), 1e-9*abs(d)*(g > 0))
+  # Independent combinations of the gaps for the standard errors f
+  settled <- function(f) {
+    W <- .settle(A[, both, drop=FALSE], f[both], errors)
+    Y <- matrix(0, k, ncol(W$Y))
+    Y[both, ] <- W$Y
+    list(Q=W$Q, Y=Y, h=drop(.trim(crossprod(Y, gap),
+                                  crossprod(abs(Y), noise), 1)))
+  }
+  W <- settled(f)
+  Y <- W$Y
+  K <- change(W)
   report <- table <- shift <- numeric(k)
   # A sum that exact information determines: only its reports can be wrong.
   known <- s > 0 & !use
   known[open[g == 0]] <- TRUE
-  z <- ifelse(use, drop(Y %*% h)*s, gap/s)[known]
+  z <- ifelse(use, drop(Y %*% W$h)*s, .trim(gap, noise, 1)/s)[known]
   if (share[1L] > 0)
     report[known] <- stats::plogis(stats::qlogis(share[1L]) - log(10) +
                                      0.495*z^2)
   on <- open[g > 0]
   v <- s
-  R <- matrix(0, 0L, k)
+  T <- matrix(0, 0L, k)
   row <- integer()
   coef <- numeric()
-  none <- matrix(0, 0L, 0L)
-  q <- list(O=none, A=rep(list(none), length(sources) + 1L))
+  q <- list(A=rep(list(matrix(0, 0L, 0L)), length(sources) + 1L), near=FALSE)
   if (length(on)) {
-    D <- .doubt_model(crossprod(E[, g > 0, drop=FALSE]), f[on],
-                      Y[on, , drop=FALSE], h, share)
-    R <- t(Y %*% D$X)
-    H <- lapply(sources, function(p) R %*% p$G %*% t(R))
-    q <- .average(D, c(H, list(R %*% (s^2*t(R)) + diag(nrow(R)))))
+    G <- crossprod(E[, g > 0, drop=FALSE])
+    D <- .doubt_model(G, f[on], Y[on, , drop=FALSE], share)
+    S <- c(lapply(sources, `[[`, "G"), list(diag(s^2, k)))
+    N <- lapply(S, function(S)
+      .trim(t(Y) %*% S %*% Y, t(abs(Y)) %*% abs(S) %*% abs(Y), 1e-12))
+    q <- .average(D, W$h, N, function() {
+      f[on] <- pmax(f[on], 1e-2*sqrt(diag(G)))
+      W <- settled(f)
+      .rough(D, G, f[on], W$Y, on, W$h)
+    }, S)
+    T <- tcrossprod(q$T, Y)
+    if (!is.null(q$more)) T <- T + q$more
     if (D$reports) report[on] <- q$p[seq_along(on)]
     if (D$tables) table[on] <- q$p[D$reports + D$sum]
     row <- on[D$at]
@@ -488,14 +937,9 @@
     v[on] <- 1/sqrt((1 - report[on])/f[on]^2 +
                       report[on]/(f[on]^2 + D$more^2))
   }
-  # Reports and standard errors that lead to the mean of all patterns, if no
-  # cell misses its limit
-  e <- h + drop(crossprod(Y, shift))
-  x <- y + change(W$Q %*% e)
-  b[on] <- (drop(L %*% x) + v^2*drop(Y %*% e))[on]
-  list(report=report, table=table, x=step4(b, v, "gls")$x,
-       K=tcrossprod(errors$out(W$Q[part, , drop=FALSE]) * errors$free, Y),
-       R=R, row=row, coef=coef, O=q$O, A=q$A)
+  list(report=report, table=table, near=q$near,
+       x=within(y + drop(K %*% (gap + shift)), v), K=K, T=T, row=row,
+       coef=coef, A=q$A)
 }
 
 # Standard errors with doubt: variance of the mean of all patterns (sources of
@@ -506,12 +950,11 @@
   one <- function(name, f) {
     k <- f(q$K)
     t <- k[, q$row, drop=FALSE] * rep(q$coef, each=nrow(k))
-    u <- t %*% q$O
-    mean <- k + u %*% q$R
+    mean <- k + t %*% q$T
     # Variance that errors of the gaps with the covariance matrix N bring
     brought <- function(N, A) {
       N <- k %*% N
-      rowSums(N*k) + 2*rowSums((N %*% t(q$R))*u) + rowSums((t %*% A)*t)
+      rowSums(N*k) + 2*rowSums(tcrossprod(N, q$T)*t) + rowSums((t %*% A)*t)
     }
     v <- pmax(brought(diag(s^2, length(s)), q$A[[length(parts) + 1L]]), 0)
     for (i in seq_along(parts)) {
