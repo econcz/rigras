@@ -184,7 +184,10 @@
 #' table are never taken as wrong at the same time. All subtotals are judged
 #' together, so that two reports of one sum can support each other. Sums that
 #' exact totals and exact subtotals tie together count as one sum, with at
-#' most 10 reports.
+#' most 10 reports. If a report has a gross error, its sum of the table counts
+#' as right, because the two are never taken as wrong at the same time; other
+#' reports of this sum that are far from the table are then called wrong, too.
+#' Correct or leave out such a report, and repeat the call.
 #'
 #' The table does not change. The new variance is the variance of the average
 #' of all explanations plus the squared distance of this average from the
