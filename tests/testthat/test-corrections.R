@@ -138,6 +138,16 @@ test_that("unusual inputs of the new arguments are used or explained", {
   for (z in c(1e-100, 1e100)) expect_true(all(is.finite(run(se_row=z)$se)))
   for (z in c(1e-101, 1e101))
     stops("se_row must be 0 or between 1e-100 and 1e+100", se_row=z)
+  for (z in c(-1e201, 1e201))
+    stops("b_sub must be between -1e+200 and 1e+200", b_sub=z, se_sub=1,
+          sub=matrix(1, 1L, 16L))
+  # A very precise but wrong report cannot change an exact cell.
+  fit <- igras(c(200, 200), c(200, 200), matrix(100, 2L, 2L),
+               history=list(matrix(c(106, 94, 94, 106), 2L)),
+               sub=matrix(c(1, 0, 0, 0), 2L, 4L, byrow=TRUE),
+               b_sub=c(1e160, 100), se_sub=c(1e-100, 0), reports="gls")
+  expect_equal(fit$x[1L, 1L], 100)
+  expect_match(fit$reconcile$notes, "most of all for subtotal 1:", all=FALSE)
   # With update the known cells of data stay as they are in ival.
   known <- x
   known[2L, 3L] <- NA

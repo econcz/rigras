@@ -124,9 +124,10 @@ test_that("doubt is the average of its explanations", {
   }
   for (value in list(410, 420, 430, 440, 460, 500, c(430, 430), c(440, 440),
                      c(440, 400), c(440, 360), c(420, 430, 460), 1e4,
-                     c(4e5, 403), c(403, 4e4, 398)))
+                     c(4e5, 403), c(403, 4e4, 398), c(700, 1000)))
     for (se in list(4, 1, c(2, 5, 9)[seq_along(value)], 150, 1e3,
-                    c(1e5, 4, 2)[seq_along(value)]))
+                    c(1e5, 4, 2)[seq_along(value)],
+                    c(100, 1, 1)[seq_along(value)]))
       for (share in list(c(.02, .02), c(.2, .2), c(.05, .3))) {
         se <- rep_len(se, length(value))
         h <- by_hand(value, se, share)
@@ -246,6 +247,101 @@ test_that("a wrong unit does not make other figures doubtful", {
                paste("doubt: subtotal 1 is too far from the table, check its",
                      "value and its unit"), fixed=TRUE)
   expect_equal(f(c(1e140, 104), c(2, 0))$x[2L, 2L], 104)
+})
+
+# Two sums of four cells whose errors do not depend on each other. u: unit of
+# all figures, k: the subtotals that are used
+two <- function(b, u=1, se=4, k=1:2) {
+  A <- matrix(100, 4L, 4L)
+  old <- A
+  old[1:2, 1:2] <- c(108, 92, 92, 108)
+  sub <- matrix(0, 2L, 16L)
+  sub[1L, c(1, 2, 5, 6)] <- 1
+  sub[2L, c(2, 3, 6, 7)] <- 1
+  igras(rep(400*u, 4L), rep(400*u, 4L), A*u, history=list(old*u),
+        sub=sub[k, , drop=FALSE], b_sub=(c(b, 403)*u)[k],
+        se_sub=(c(se, 4)*u)[k], doubt=TRUE)$reconcile$subtotals
+}
+
+test_that("a wrong figure of any size does not reach the others", {
+  alone <- two(0, k=2L)
+  # If the table is wrong in the first sum, its cells move to their limits. The
+  # second sum is 400 there, and 401.5 with its own report.
+  right <- c(401.5, sqrt(alone$se^2 + 1.5^2), alone$p_report, alone$p_table)
+  for (u in c(1, 1e-6)) for (p in c(4, 6, 9, 12:24, 40, 60)) {
+    s <- two(10^p, u)[2L, ]
+    near(c(s$estimate/u, s$se/u, s$p_report, s$p_table)/right, rep(1, 4L),
+         1e-6, paste("another sum", u, p))
+  }
+  # A report of a sum that an exact subtotal determines
+  A <- matrix(c(10, 23, 37, 41, 12, 29, 17, 31, 13), 3L)
+  old <- A * c(1.1, .9, 1, .95, 1.05, 1.1, 1, .9, 1.05)
+  known <- function(b, k=1:3) {
+    one <- c(1, 1, 0, 1, 1, 0, 0, 0, 0)
+    s <- igras(rowSums(A), colSums(A), old, history=list(old),
+               sub=rbind(one, one, c(0, 1, 1, 0, 1, 1, 0, 0, 0))[k, ],
+               b_sub=c(86, b, 104)[k], se_sub=c(0, 2, 3)[k],
+               doubt=TRUE)$reconcile$subtotals
+    s <- s[length(k), ]
+    c(s$se, s$p_report, s$p_table)
+  }
+  for (p in c(4, 6, 9, 12:20, 40, 60))
+    near(known(10^p)/known(0, c(1, 3)), rep(1, 3L), 1e-6,
+         paste("a sum that is known", p))
+  # Where the numbers would leave the range of the computer, the call stops.
+  expect_error(two(1e115, 1e-20),
+               paste("doubt: subtotal 1 is too far from the table, check its",
+                     "value and its unit"), fixed=TRUE)
+  expect_error(two(440, 1e-20, se=1e115),
+               paste("doubt: the standard error of subtotal 1 is too large for",
+                     "the table, check its value and its unit"), fixed=TRUE)
+})
+
+test_that("the unit of the figures does not matter", {
+  right <- two(440)
+  for (u in c(1e-90, 1e-80, 1e77, 1e90)) {
+    s <- two(440, u)
+    for (n in c("estimate", "se"))
+      near(s[[n]]/u, right[[n]], 1e-9, paste(n, u))
+    for (n in c("p_report", "p_table"))
+      near(s[[n]], right[[n]], 1e-9, paste(n, u))
+  }
+})
+
+test_that("exact subtotals of very different size are all met", {
+  # The first one is the sum of two others, and the last two are the same.
+  small <- 1e-13
+  change <- matrix(c(1.05, .95, .95, 1.05), 2L)
+  x <- matrix(0, 4L, 4L)
+  x[1:2, 1:2] <- 100
+  x[3:4, 3:4] <- small
+  old <- x
+  old[1:2, 1:2] <- 100*change
+  old[3:4, 3:4] <- small*change
+  sub <- matrix(0, 4L, 16L)
+  sub[1L, c(1, 11)] <- 1
+  sub[2L, 1L] <- 1
+  sub[3:4, 11L] <- 1
+  y <- igras(rowSums(x), colSums(x), x, history=list(old), sub=sub,
+             b_sub=c(103 + 1.02*small, 103, 1.02*small, 1.02*small),
+             se_sub=rep(0, 4L))$x
+  near(y[1:2, 1:2], c(103, 97, 97, 103), 1e-9, "large cells")
+  near(y[3:4, 3:4]/small, c(1.02, .98, .98, 1.02), 1e-9, "small cells")
+})
+
+test_that("an exact subtotal has no standard error", {
+  # Far away from the table only rounding would be left of it.
+  A <- matrix(100, 3L, 3L)
+  turn <- c(0, 0, 0, -12, 12, -12, 12, -12, 12)
+  sub <- rbind(c(1, 1, 1, 0, 0, 0, 0, 0, 0), c(0, 0, 0, 0, 0, 0, 0, 1, 0))
+  for (p in c(0, 6, 14, 20)) {
+    s <- igras(rep(300, 3L), rep(300, 3L), A, se_row=20, se_col=20,
+               history=list(A + turn, A - turn, A + turn, A - turn),
+               sub=sub, b_sub=c(300*10^p, 100), se_sub=c(10, 0),
+               doubt=TRUE)$reconcile$subtotals
+    expect_identical(s$se[2L], 0)
+    near(s$estimate[2L], 100, 1e-9, paste("exact", p))
+  }
 })
 
 test_that("a report that says little changes little", {

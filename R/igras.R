@@ -578,6 +578,9 @@ igras <- function(b_row, b_col, ival=NULL, ..., i=1L, j=1L,
                   conflict=c("error", "rescale"), level=0.95, doubt=FALSE) {
   reports <- .choice(reports, c("huber", "gls", "bounded"), "reports")
   conflict <- .choice(conflict, c("error", "rescale"), "conflict")
+  if (!is.numeric(level) || length(level) != 1L ||
+      !isTRUE(level > 0 && level < 1))
+    stop("level must be a number between 0 and 1")
   doubt <- .shares(doubt)
   # Without a new argument the code of version 1.0 runs.
   extended <- conflict == "rescale" ||

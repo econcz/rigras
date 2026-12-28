@@ -258,6 +258,9 @@ test_that("wrong inputs are explained", {
   bad("se_sub must not be negative", se_sub=-1)
   bad("one row per subtotal", sub=s$sub[, -1])
   bad("level must be a number between 0 and 1", level=95)
+  bad("level must be a number between 0 and 1", level=c(.9, .95))
+  expect_error(igras(c(1, 1), c(1, 1), matrix(1, 2L, 2L), impute=FALSE,
+                     level=1.5), "level must be a number between 0 and 1")
   bad("history[[1]] must be a complete", history=list(s$history[[1]][-1, ]))
   bad("TMPinvi is not used here", alpha=1)
   bad("a_col must hold 5 finite numbers", a_col=NULL)

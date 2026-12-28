@@ -11,7 +11,8 @@
 # A report that says little cannot show that the table is wrong. If the standard
 # error of the reports is more than ten times that of the table, sqrt(g), the
 # prior odds of a wrong value of the table fall with the fourth power of this
-# ratio. So a report that says nothing changes nothing.
+# ratio. For several reports of a sum we use the harmonic mean of their
+# variances, so even a very imprecise report can affect the ratio.
 #
 # Each figure has a flag, 1 if it is wrong. Reports of the same sum share the
 # flag of the table. A report and the value of the table are not wrong at the
@@ -58,7 +59,7 @@
   m <- length(f)
   g <- diag(G)
   # The same sum, or sums that exact information ties together
-  same <- abs(G) > (1 - 1e-9)*sqrt(outer(g, g))
+  same <- abs(G) > (1 - 1e-9)*outer(sqrt(g), sqrt(g))
   first <- max.col(same * 1, "first")
   sums <- sort(unique(first))
   sum <- match(first, sums)
@@ -222,9 +223,10 @@
 # binary digit for each flag.
 #
 # Up to 3^13 patterns are all weighed, of more only the probable ones: see
-# .probable(). At most the 3^11 patterns with the largest weights are averaged,
-# and none with a log weight of 20 less than the best one. lost: share of the
-# weight that is not averaged or not followed.
+# .probable(). At most the 3^11 patterns with the largest weights are averaged
+# (more only if all of them are as good as the best one), and none with a log
+# weight of 20 less than the best one. lost: share of the weight that is not
+# averaged or not followed.
 .patterns <- function(V, N, odds, size, bits) {
   n <- length(odds)
   k <- ncol(N[[1L]])
@@ -288,7 +290,8 @@
       .probable(size, bits, unit, weights)
     least <- max(x$logs) - 20
     if (sum(x$logs >= least) > 3^11)
-      least <- sort(x$logs, decreasing=TRUE)[3^11 + 1] + 1e-6
+      least <- min(max(x$logs) - 1e-6,
+                   sort(x$logs, decreasing=TRUE)[3^11 + 1] + 1e-6)
     w <- exp(x$logs - max(x$logs))
     lost <- sum(w[x$logs < least | !x$done])/sum(w)
     no <- sort(x$no[x$logs >= least])
@@ -899,14 +902,28 @@
   noise <- errors$noise(A, size)
   sure <- which(use & s == 0)
   open <- which(use & s > 0)
-  both <- c(sure, open)
-  change <- function(W)
-    tcrossprod(errors$out(W$Q[part, , drop=FALSE]) * errors$free, W$Y)
+  # Rounding of what cancels would be multiplied by the size of a wrong figure.
+  change <- function(W) {
+    e <- errors$out(W$Q[part, , drop=FALSE]) * errors$free
+    .trim(tcrossprod(e, W$Y), tcrossprod(abs(e), abs(W$Y)), 1e-12)
+  }
   # What the exact subtotals leave of the others: errors E, variances g, gaps d
   W <- .settle(A[, sure, drop=FALSE], s[sure], errors)
   E <- .pulled(W, A[, open, drop=FALSE])$e[part, , drop=FALSE]
   g <- colSums(E^2)
-  d <- (gap - drop(L %*% (change(W) %*% gap[sure])))[open]
+  pull <- change(W)
+  d <- (gap - drop(L %*% (pull %*% gap[sure])))[open]
+  # Beyond this the numbers would leave the range of the computer.
+  p <- which(g > 0 & pmax(abs(d), s[open])^3 > 1e300*g)[1L]
+  if (!is.na(p))
+    stop(sprintf(paste(if (abs(d[p]) >= s[open[p]])
+                         "doubt: subtotal %d is too far from the table, check"
+                       else paste("doubt: the standard error of subtotal %d",
+                                  "is too large for the table, check"),
+                       "its value and its unit"), open[p]))
+  # A report of a sum that exact information determines says nothing about
+  # the other sums: far away, only its rounding would reach them.
+  both <- c(sure, open[g > 0])
   # Smaller standard errors of the reports would only cost digits: the logs of
   # the weights grow with (d/f)^2, and what the other subtotals add to them has
   # to stay visible.
@@ -927,7 +944,10 @@
   # A sum that exact information determines: only its reports can be wrong.
   known <- s > 0 & !use
   known[open[g == 0]] <- TRUE
-  z <- ifelse(use, drop(Y %*% W$h)*s, .trim(gap, noise, 1)/s)[known]
+  z <- .trim(gap, noise, 1)
+  z[open] <- .trim(d, (noise + drop(abs(L) %*% (abs(pull) %*%
+                                                  noise[sure])))[open], 1)
+  z <- z[known]/s[known]
   if (share[1L] > 0)
     report[known] <- stats::plogis(stats::qlogis(share[1L]) - log(10) +
                                      0.495*z^2)
@@ -971,7 +991,7 @@
 # of .doubt(); the other arguments as in .standard_errors().
 .doubt_errors <- function(parts, L, q, s, x, w, B, exact) {
   one <- function(name, f) {
-    k <- f(q$K)
+    k <- .trim(f(q$K), f(abs(q$K)), 1e-12)
     t <- k[, q$row, drop=FALSE] * rep(q$coef, each=nrow(k))
     mean <- k + t %*% q$T
     # Variance that errors of the gaps with the covariance matrix N bring
@@ -986,7 +1006,8 @@
                         2*rowSums(mean*f(p$V)), p$size(f))
     }
     d <- drop(f(cbind(q$x - x)))
-    v <- v + ifelse(abs(d) > 1e-12*drop(f(cbind(w))), d^2, 0)
+    least <- 1e-12*drop(f(cbind(w))) + 1e-14*drop(f(cbind(abs(q$x - x))))
+    v <- v + ifelse(abs(d) > least, d^2, 0)
     v[exact[[name]]] <- 0
     sqrt(v)
   }

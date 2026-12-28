@@ -678,7 +678,7 @@
     # Exact conditions that depend on each other: contradictions are only
     # rounding and are averaged.
     d <- sqrt(colSums(of(rbind(a, diag(k)))^2))
-    O <- qr.Q(qr(A[-part, , drop=FALSE] * d))
+    O <- qr.Q(qr(A[-part, , drop=FALSE] * d, tol=0))
     Y <- Y - O %*% crossprod(O, Y * d) / d
   }
   list(of=of, size=size, S=S, row=row, Q=Q, Y=Y)
@@ -846,6 +846,8 @@
     }
     steps <- 20L*length(y) + 100L
     repeat {
+      # Absurd values can leave the range of the computer.
+      if (anyNA(x)) fail(none, far)
       over <- pmax(lo - x, x - hi) - tol
       over[held] <- -Inf
       wide <- max(abs(x)) > 1e4*max(w)
@@ -931,7 +933,8 @@
   fit <- ifelse(alone, .trim(gap, noise, 1) / s, 0)
   Q <- sum(part^2) + sum(fit^2)
   m <- ncol(Y) + sum(alone)
-  fit[near] <- ifelse(own > 0, drop(Y %*% part) / own, 0)
+  # Divided first: the product with a very precise Y could be too large.
+  fit[near] <- drop((Y / pmax(own, 1e-300)) %*% part)
   worst <- if (Q > 3.84*m) .first(abs(fit), 1e-9*max(abs(fit))) else 0L
   limit <- rep(1.345, k)
   if (reports == "bounded") {
@@ -985,7 +988,7 @@
   K <- matrix(0, length(y), k)
   if (length(z$near)) K[, z$near] <- tcrossprod(change(z$W$Q), z$W$Y)
   list(x=z$x, K=K, s1=z$s1, rounds=rounds, worst=worst,
-       exact=list(cell=!errors$free, line=lines == 0, group=!use))
+       exact=list(cell=!errors$free, line=lines == 0, group=!use | s == 0))
 }
 
 # Limits of the free cells: signs are kept (at least 1e-4 of the size of a
@@ -1204,8 +1207,6 @@
                        a_row, a_col, se_row, se_col, b_sub, se_sub, sub,
                        history, reports, conflict, level, doubt) {
   .controls(0, 0, tol, it)
-  if (!is.numeric(level) || !isTRUE(level > 0 && level < 1))
-    stop("level must be a number between 0 and 1")
   if (!length(b_row) || !length(b_col))
     stop("b_row and b_col must not be empty")
   # The same values as in the first stage: 1 and 0 count, too.
@@ -1222,6 +1223,9 @@
     stop("subtotals need b_sub (values) and sub (cells)")
   k <- length(b_sub)
   if (k) b_sub <- .numbers(b_sub, k, "b_sub")
+  # Also their distances in standard errors have to be numbers.
+  if (k && any(abs(b_sub) > 1e200))
+    stop("b_sub must be between -1e+200 and 1e+200")
   s_sub <- .stated(se_sub, k, "se_sub")
   L <- .selection(sub, k, nr, nc)
 
@@ -1362,7 +1366,8 @@
       far <- max(abs(x - y)) / (1e4*max(w))
       one <- moved(y + (x - y)/far)
       two <- moved(y + 2*(x - y)/far)
-      into(one + (far - 1)*(two - one))
+      into(one + (far - 1)*.trim(two - one, 2e4*w + abs(x - y)/far +
+                                              abs(one) + abs(two)))
     }
     wrong <- .doubt(y, errors, L, given, s_sub, doubt, parts, large, within)
     if (wrong$near)
