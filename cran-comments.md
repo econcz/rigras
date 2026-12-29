@@ -1,19 +1,22 @@
-## Submission
+## Submission status
 
-This is an update. Version 2.1.0 accepts totals with standard errors,
-subtotals and earlier tables, and returns standard errors and intervals.
-Calls written for version 1.0 return the same results.
+Version 2.3.0 has not been submitted to CRAN. On December 29, 2026,
+version 1.0.2 was still in the incoming queue for new packages.
 
 ## R CMD check results
 
 0 errors | 0 warnings | 2 notes
 
-* New submission: the check was run before version 1.0.2 was on CRAN.
-* HTML validation was skipped because the local HTML Tidy is too old, and
-  math rendering because package 'V8' is not installed.
-* Checked locally with `R CMD check --as-cran`, including the PDF manual, on
-  macOS (arm64), R 4.5.3, rtmpinvi 3.1.0.
+I ran `R CMD check --as-cran` on macOS (arm64) with R 4.5.3. The examples,
+the tests and the PDF manual passed.
+
+* The incoming check identified a new submission. The connection closed
+  during the TLS check of DOI 10.1214/aoms/1177703732. I verified the DOI
+  of Huber (1964) separately in Crossref.
+* HTML validation was skipped because the local HTML Tidy was too old.
+  Checking the rendering of formulas requires the optional package 'V8',
+  which was unavailable.
 
 ## Reverse dependencies
 
-There are none.
+There are no reverse dependencies on CRAN.

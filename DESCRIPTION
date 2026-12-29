@@ -1,7 +1,7 @@
 Package: rigras
 Type: Package
 Title: Imputation-Initialized Generalized RAS
-Version: 2.2.0
+Version: 2.3.0
 Authors@R: person("Ilya", "Bolotov", email = "ilya.bolotov@vse.cz",
     role = c("aut", "cre"), comment = c(ORCID = "0000-0003-1148-7144"))
 Description: Estimate a complete signed table from incomplete cell priors
@@ -13,6 +13,7 @@ Description: Estimate a complete signed table from incomplete cell priors
     and return standard errors and intervals. Estimate balanced tables by
     minimizing posterior expected weighted absolute percentage error.
     Use reduced models for completion and balancing.
+    Learn cell changes from historical tables and rank measurements.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.3)

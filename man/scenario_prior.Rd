@@ -7,7 +7,8 @@
 scenario_prior(tables, prob, changed)
 }
 \arguments{
-\item{tables}{List of candidate matrices in the same units as the observations.}
+\item{tables}{List of candidate matrices in the same units as the
+observations.}
 
 \item{prob}{Nonnegative relative weights in the order of the candidates.}
 

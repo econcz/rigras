@@ -157,9 +157,15 @@ symmetrically. For subnormal cells or a stalled table, successive
 singletons may be resolved directly, but only if every sign and both
 sets of margins then match exactly.
 
-Version 2.2.0 of \pkg{rigras} implements the methodology of version
-2.2.0 of the Python package \pkg{pyigras}; the ports return the same
+Version 2.3.0 of \pkg{rigras} implements the methodology of version
+2.3.0 of the Python package \pkg{pyigras}; the ports return the same
 tables up to rounding.
+
+In the Monte Carlo study of 10,240 tables, iGRAS 1.0 (CLSP-PI + pure GRAS)
+had a mean weighted absolute percentage error (WAPE) of 32.59\% with small
+reporting errors and 34.80\% with large ones, when the stated standard errors
+were correct. These figures include imputation. The study did not test GRAS
+alone. See the comparison of iGRAS 1.0 to 2.3 in the main iGRAS help.
 }
 \section{Limitations}{
 

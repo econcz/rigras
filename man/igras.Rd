@@ -446,6 +446,49 @@ Subtotals with standard errors need at least one earlier table.
 leave the new arguments out.
 }
 
+\strong{Monte Carlo comparison of iGRAS 1.0 to 2.3.}
+\strong{Which method to use.} Use Huber (the default) if the accuracy of the
+subtotals is uncertain. Use GLS if their stated standard errors are
+reliable, and bounded weights if large reporting errors are likely. Use the
+Bayesian method for prior information or dependent reports. Use the dynamic
+method to compare plausible changes over time or to select a further
+measurement, given complete past tables and exact current totals.
+
+Mean weighted absolute percentage error (WAPE). On each draw, divide the sum
+of the absolute cell errors by the sum of the absolute true cell values and
+multiply by 100. Cases: (1) small errors as stated; (2) large errors as
+stated; (3) threefold error scale for totals; (4) one total raised by 50\%;
+(5) threefold error scale for subtotals; (6) 30\% of subtotals shifted by
+50\%; (7) exact totals.\tabular{lrrrrrrr}{
+   iGRAS \tab (1) \tab (2) \tab (3) \tab (4) \tab (5) \tab (6) \tab (7) \cr
+   1.0 \tab 32.59 \tab 34.80 \tab 39.99 \tab 36.59 \tab 33.70 \tab 33.69 \tab 32.48 \cr
+   2.0 Huber \tab 8.63 \tab 9.96 \tab 11.18 \tab 10.96 \tab 10.00 \tab 10.50 \tab 8.45 \cr
+   2.0 GLS \tab 8.60 \tab 9.95 \tab 11.10 \tab 10.94 \tab 10.28 \tab 12.86 \tab 8.41 \cr
+   2.1 Huber \tab 8.63 \tab 9.96 \tab 11.18 \tab 10.96 \tab 10.00 \tab 10.50 \tab 8.45 \cr
+   2.1 bounded \tab 8.64 \tab 9.97 \tab 11.20 \tab 10.97 \tab 9.93 \tab 9.93 \tab 8.46 \cr
+   2.2 Bayes \tab 9.75 \tab 12.51 \tab 11.97 \tab 12.72 \tab 11.73 \tab 13.53 \tab 8.54 \cr
+   2.3 dynamic \tab 9.41 \tab 11.06 \tab 12.62 \tab 12.10 \tab 10.55 \tab 10.30 \tab 9.24 \cr
+}
+
+
+The same 10,240 simulated tables were used for all versions. The table for
+1.0 is obtained in one call (CLSP-PI + pure GRAS). Version 2.3 retains the
+Huber (default), GLS and bounded options of igras. They differ in the
+treatment of outlying subtotals. Bayes uses the stated standard errors and
+one historical regime. The dynamic method takes the completed older table
+and the working totals from steps 1 to 3 of iGRAS, then uses the reported
+subtotals once. Mean WAPE is calculated on the draws solved by all the
+methods in each case. The numbers of common draws in cases 1 to 7 are
+10,239, 10,239, 10,239, 10,230, 10,239, 10,234, 10,239. GLS gave the lowest
+mean WAPE in cases 1 to 4 and 7. The bounded method gave the lowest mean in
+cases 5 and 6, where the errors in the subtotals were larger than stated.
+The nominal 95\% intervals of the dynamic method covered 11.4\% to 13.7\% of
+the nonzero true values. They describe uncertainty among the candidate
+tables with the working totals held fixed. Of 112,640 Bayesian fits in
+version 2.2, 26 stopped. A separate check of these 26 inputs in version 2.3
+gave 20 estimates. In six cases the bounds left too little probability for
+the approximation. The figures retain the original results.
+
 \strong{Monte Carlo comparison.} Mean WAPE (the sum of the absolute errors
 of all cells in percent of the sum of the absolute true values; lower is
 better) in a simulation with 10,240 draws. Cases: (1) errors as stated,
@@ -487,8 +530,8 @@ and is a different method. The README
 example with its output, a Monte Carlo comparison with other methods and
 the literature.
 
-Version 2.2.0 of \pkg{rigras} implements the methodology of version
-2.2.0 of the Python package \pkg{pyigras}; the ports return the same
+Version 2.3.0 of \pkg{rigras} implements the methodology of version
+2.3.0 of the Python package \pkg{pyigras}; the ports return the same
 tables up to rounding.
 
 \strong{Applications.} Typical applications are the updating of input-output
@@ -612,5 +655,8 @@ GRAS Method. \emph{Economic Systems Research}, \emph{25}(3), 361--367.
 }
 \seealso{
 \code{\link{gras}} for the balancing stage alone,
-\code{\link[rtmpinvi]{tmpinvi}} for the imputation stage.
+\code{\link[rtmpinvi]{tmpinvi}} for the imputation stage,
+\code{\link{igras_reduced}} for both stages in blocks,
+\code{\link{igras_bayes}} for Bayesian estimation and
+\code{\link{igras_dynamic}} for changes over time.
 }

@@ -1,11 +1,10 @@
-# Corrections of version 2.0.2, and rules that cases.csv does not reach.
-# cases2.csv is shared by all ports: inputs and results of 97 calls, one value
-# per line (k: earlier table, i: row, j: column).
+# Corrections of version 2.0.2, and additional checks.
+# The 97 calls in this part of igras_checks are shared by all ports.
 
 saved <- local({
-  d <- utils::read.csv(test_path("cases2.csv"),
-                       colClasses=c("character", "character", rep("integer", 3),
-                                    "numeric"))
+  utils::data("igras_checks", package = "rigras", envir = environment())
+  d <- igras_checks[igras_checks$suite == "corrections", ]
+  stopifnot(length(unique(d$case)) == 97L)
   table <- function(z) {
     m <- matrix(NA_real_, max(z$i), max(z$j))
     m[cbind(z$i, z$j)] <- z$value

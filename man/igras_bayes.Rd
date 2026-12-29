@@ -32,51 +32,106 @@ igras_bayes(
 \arguments{
 \item{b_row, b_col}{Current row and column totals.}
 
-\item{ival}{Numeric matrix of earlier cells. Use \code{NA} for missing entries.}
+\item{ival}{Numeric matrix of earlier cells. Use \code{NA} for missing
+entries.}
 
 \item{a_row, a_col}{Earlier row and column totals. Supply both or neither.}
 
 \item{history}{List of earlier complete matrices in chronological order.}
 
-\item{se_row, se_col}{Standard errors of current margins. Omitted or zero means exact.}
+\item{se_row, se_col}{Standard errors of current margins. Omitted or zero
+means exact.}
 
-\item{sub}{Matrix of subtotal masks, one per row, with the cells in row order.}
+\item{sub}{Matrix of subtotal masks, one per row, with the cells in row
+order.}
 
-\item{b_sub, se_sub}{Reported subtotals and standard errors. A zero error fixes the sum.}
+\item{b_sub, se_sub}{Reported subtotals and standard errors. A zero error
+fixes the sum.}
 
-\item{bounds}{Lower and upper cell limits, one pair or one pair per cell in row order.}
+\item{bounds}{Lower and upper cell limits, one pair or one pair per cell in
+row order.}
 
 \item{zero_diagonal}{Set to \code{"exact"} to impose zero diagonal entries.}
 
 \item{prior}{A \code{\link{table_prior}} or \code{\link{scenario_prior}}.}
 
-\item{source}{Source identifiers for subtotals or for all rows, columns and subtotals.}
+\item{source}{Source identifiers for subtotals or for all rows, columns and
+subtotals.}
 
-\item{report_id}{Identifiers distinguishing separate reports from the same source.}
+\item{report_id}{Identifiers distinguishing separate reports from the same
+source.}
 
 \item{reliability}{Source error settings from \code{\link{source_prior}}.}
 
 \item{level}{Probability covered by each marginal credible interval.}
 
-\item{order}{Quadrature order for a continuous model with up to four free directions.}
+\item{order}{Quadrature order for a continuous model with up to four free
+directions.}
 
 \item{keep}{Retain the posterior support where available.}
 
-\item{scalable}{Use the joint large-table approximation for a continuous prior
-with diagonal cell variances. Omit \code{directions}, \code{order} and \code{keep}.}
+\item{scalable}{Use the joint large-table approximation for a continuous
+prior with diagonal cell variances. Omit \code{directions}, \code{order}
+and \code{keep}.}
 
-\item{reduced}{Optional two-element block size as in \code{\link{igras_reduced}}.}
+\item{reduced}{Optional two-element block size as in
+\code{\link{igras_reduced}}.}
 }
 \value{
-A list including the balanced decision \code{x}, posterior \code{mean},
-\code{sd}, \code{lower}, \code{upper}, \code{expected_wape} (percentages
-for the decision and mean), \code{totals}, \code{sources} and \code{diagnostics}.
+A list including the balanced decision \code{x}, posterior
+\code{mean}, \code{sd}, \code{lower}, \code{upper}, \code{expected_wape}
+(percentages for the decision and mean), \code{totals}, \code{sources} and
+\code{diagnostics}.
 }
 \description{
 Combines a prior for the table with noisy or exact observations. The
 decision minimizes posterior expected weighted absolute percentage error
 subject to exact equations, signs and bounds. Model risks depend on the
 specified prior and observation errors.
+}
+\details{
+\strong{Monte Carlo comparison of iGRAS 1.0 to 2.3.}
+\strong{Which method to use.} Use Huber (the default) if the accuracy of the
+subtotals is uncertain. Use GLS if their stated standard errors are
+reliable, and bounded weights if large reporting errors are likely. Use the
+Bayesian method for prior information or dependent reports. Use the dynamic
+method to compare plausible changes over time or to select a further
+measurement, given complete past tables and exact current totals.
+
+Mean weighted absolute percentage error (WAPE). On each draw, divide the sum
+of the absolute cell errors by the sum of the absolute true cell values and
+multiply by 100. Cases: (1) small errors as stated; (2) large errors as
+stated; (3) threefold error scale for totals; (4) one total raised by 50\%;
+(5) threefold error scale for subtotals; (6) 30\% of subtotals shifted by
+50\%; (7) exact totals.\tabular{lrrrrrrr}{
+   iGRAS \tab (1) \tab (2) \tab (3) \tab (4) \tab (5) \tab (6) \tab (7) \cr
+   1.0 \tab 32.59 \tab 34.80 \tab 39.99 \tab 36.59 \tab 33.70 \tab 33.69 \tab 32.48 \cr
+   2.0 Huber \tab 8.63 \tab 9.96 \tab 11.18 \tab 10.96 \tab 10.00 \tab 10.50 \tab 8.45 \cr
+   2.0 GLS \tab 8.60 \tab 9.95 \tab 11.10 \tab 10.94 \tab 10.28 \tab 12.86 \tab 8.41 \cr
+   2.1 Huber \tab 8.63 \tab 9.96 \tab 11.18 \tab 10.96 \tab 10.00 \tab 10.50 \tab 8.45 \cr
+   2.1 bounded \tab 8.64 \tab 9.97 \tab 11.20 \tab 10.97 \tab 9.93 \tab 9.93 \tab 8.46 \cr
+   2.2 Bayes \tab 9.75 \tab 12.51 \tab 11.97 \tab 12.72 \tab 11.73 \tab 13.53 \tab 8.54 \cr
+   2.3 dynamic \tab 9.41 \tab 11.06 \tab 12.62 \tab 12.10 \tab 10.55 \tab 10.30 \tab 9.24 \cr
+}
+
+
+The same 10,240 simulated tables were used for all versions. The table for
+1.0 is obtained in one call (CLSP-PI + pure GRAS). Version 2.3 retains the
+Huber (default), GLS and bounded options of igras. They differ in the
+treatment of outlying subtotals. Bayes uses the stated standard errors and
+one historical regime. The dynamic method takes the completed older table
+and the working totals from steps 1 to 3 of iGRAS, then uses the reported
+subtotals once. Mean WAPE is calculated on the draws solved by all the
+methods in each case. The numbers of common draws in cases 1 to 7 are
+10,239, 10,239, 10,239, 10,230, 10,239, 10,234, 10,239. GLS gave the lowest
+mean WAPE in cases 1 to 4 and 7. The bounded method gave the lowest mean in
+cases 5 and 6, where the errors in the subtotals were larger than stated.
+The nominal 95\% intervals of the dynamic method covered 11.4\% to 13.7\% of
+the nonzero true values. They describe uncertainty among the candidate
+tables with the working totals held fixed. Of 112,640 Bayesian fits in
+version 2.2, 26 stopped. A separate check of these 26 inputs in version 2.3
+gave 20 estimates. In six cases the bounds left too little probability for
+the approximation. The figures retain the original results.
 }
 \examples{
 old <- matrix(c(60,40,40,60), 2)

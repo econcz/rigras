@@ -1,11 +1,10 @@
 # Version 2.0: older totals, uncertain totals, subtotals, standard errors.
-# cases.csv is shared by all ports: inputs and results of 28 calls, one value
-# per line (k: earlier table, i: row, j: column).
+# The 28 calls in this part of igras_checks are shared by all ports.
 
 saved <- local({
-  d <- utils::read.csv(test_path("cases.csv"),
-                       colClasses=c("character", "character", rep("integer", 3),
-                                    "numeric"))
+  utils::data("igras_checks", package = "rigras", envir = environment())
+  d <- igras_checks[igras_checks$suite == "reconcile", ]
+  stopifnot(length(unique(d$case)) == 28L)
   table <- function(z) {
     m <- matrix(NA_real_, max(z$i), max(z$j))
     m[cbind(z$i, z$j)] <- z$value

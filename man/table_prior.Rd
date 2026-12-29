@@ -14,28 +14,31 @@ table_prior(
 )
 }
 \arguments{
-\item{mean}{Prior location matrix. By default use the GRAS prediction for exact
-margins and the completed older table for uncertain margins.}
+\item{mean}{Prior location matrix. By default use the GRAS prediction for
+exact margins and the completed older table for uncertain margins.}
 
 \item{sd}{Prior cell standard deviations, scalar or matrix. The default uses
-prediction errors from history when available and positive, otherwise
-one tenth of the absolute prediction.}
+prediction errors from history when available and positive, otherwise one
+tenth of the absolute prediction.}
 
 \item{p_change}{Prior probability of structural change.}
 
 \item{shift}{Location shift under change, scalar or matrix.}
 
-\item{inflation}{Standard deviation multiplier under change, scalar or matrix.}
+\item{inflation}{Standard deviation multiplier under change, scalar or
+matrix.}
 
-\item{directions}{Optional list of matrices giving the effects of independent
-standard normal shocks. Omit \code{sd} when supplying directions.}
+\item{directions}{Optional list of matrices giving the effects of
+independent standard normal shocks. Omit \code{sd} when supplying
+directions.}
 }
 \value{
 A prior specification for \code{\link{igras_bayes}}.
 }
 \description{
 The change regime shifts the mean and multiplies the standard deviations.
-Each regime is conditioned on exact information before fitting the noisy reports.
+Each regime is conditioned on exact information before fitting the noisy
+reports.
 }
 \examples{
 table_prior(sd = 3, p_change = 0.1, inflation = 2)

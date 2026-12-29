@@ -1,12 +1,11 @@
 # Version 2.1: doubt, reports="bounded", the message about subtotals that do
 # not fit, and intervals of the cells cut at the known sign.
-# cases3.csv is shared by all ports: inputs and results of 108 calls, one value
-# per line (k: earlier table, i: row, j: column).
+# The 108 calls in this part of igras_checks are shared by all ports.
 
 saved <- local({
-  d <- utils::read.csv(test_path("cases3.csv"),
-                       colClasses=c("character", "character", rep("integer", 3),
-                                    "numeric"))
+  utils::data("igras_checks", package = "rigras", envir = environment())
+  d <- igras_checks[igras_checks$suite == "doubt", ]
+  stopifnot(length(unique(d$case)) == 108L)
   table <- function(z) {
     m <- matrix(NA_real_, max(z$i), max(z$j))
     m[cbind(z$i, z$j)] <- z$value
