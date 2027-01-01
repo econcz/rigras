@@ -41,10 +41,12 @@ The package includes the inputs and expected results of 233 calls used to check 
   [7. Diagnostics](#7-reading-the-diagnostics),
   [8. A Larger Table](#8-a-larger-table-occupational-mobility),
   [9. Uncertain Totals and a Subtotal](#9-uncertain-totals-that-disagree-and-one-subtotal)
-- [User Reference](#user-reference): [igras()](#igras), [gras()](#gras), [Value](#value), [Methods](#methods)
+- [User Reference](#user-reference): [igras()](#igras), [gras()](#gras), [igras_dynamic(), igras_bayes() and igras_reduced()](#igras_dynamic-igras_bayes-and-igras_reduced), [Value](#value), [Methods](#methods)
 - [Warnings and Troubleshooting](#warnings-and-troubleshooting)
 - [Limitations](#limitations)
 - [R-Specific Differences](#r-specific-differences)
+- [What's New in 2.3.0](#whats-new-in-230)
+- [What's New in 2.2.0](#whats-new-in-220)
 - [What's New in 2.1.0](#whats-new-in-210)
 - [What's New in 2.0.2](#whats-new-in-202)
 - [What's New in 2.0.0](#whats-new-in-200)
@@ -55,6 +57,12 @@ The package includes the inputs and expected results of 233 calls used to check 
 
 ```r
 remotes::install_github("econcz/rigras", ref = "v2.3.0")
+```
+
+or, from the conda channel `ilyabolotov`,
+
+```bash
+conda install -c ilyabolotov -c conda-forge r-rigras
 ```
 
 The command uses the R package `remotes`. The package requires R ≥ 4.3 (tested on R 4.5).
@@ -356,6 +364,8 @@ The four steps leave some details open. All five packages follow the same rules:
 ### Monte Carlo Comparison
 
 #### Monte Carlo comparison of iGRAS 1.0 to 2.3
+
+Further comparisons are on the page [MONTECARLO.md](https://github.com/econcz/stata-igras/blob/v2.3.0/MONTECARLO.md) of the Stata package: published OECD use tables of Czechia and 46 other countries, and tables of 26 countries with negative cells.
 
 The comparison covers 10,240 simulated tables, with 11 sets of reports on each table. For draw *j* the seed in R was 62000000 + *j*. The results for 1.0 and 2.0 come from the original run. The later methods were run on the same inputs in R. The 2.1 and 2.2 rows use the corresponding calculations from those versions.
 
@@ -1078,6 +1088,17 @@ One `c(low, high)` pair or a list with one pair per cell; equal ends fix a cell,
 `zero_diagonal` : `FALSE` or `"exact"`, default = `FALSE`<br>
 `"exact"` fixes the diagonal at zero (the diagonal bounds must admit zero).
 
+### igras_dynamic(), igras_bayes() and igras_reduced()
+
+`igras_dynamic(ival, b_row, b_col, history = NULL, tables = NULL, ...)`<br>
+Dynamic estimation from complete earlier tables (`history`) or candidate tables (`tables`) and exact current totals. Returns the estimate `x`, its expected WAPE, posterior summaries and, for the measurements proposed in `query`, their ranking by expected gain per unit of cost. See [DYNAMIC.md](DYNAMIC.md) and `?igras_dynamic`.
+
+`igras_bayes(b_row, b_col, ival, prior = table_prior(), reliability = source_prior(), ...)`<br>
+Balanced table with the smallest posterior expected WAPE. `table_prior()` describes a normal prior for the cells, `scenario_prior()` a finite set of possible tables, and `source_prior()` the reliability of the sources. See [BAYES.md](BAYES.md) and `?igras_bayes`.
+
+`igras_reduced(b_row, b_col, ival, reduced, a_row = NULL, a_col = NULL, zero_diagonal = FALSE)`<br>
+Completion and balancing of a large table in blocks of the size `reduced`, without a posterior. See [Reduced models](BAYES.md#reduced-models) and `?igras_reduced`.
+
 ### Value
 
 *An object of class `igras`* (from `igras()`), a list with
@@ -1223,6 +1244,14 @@ With the arguments of version 2.0:
 - **Results** are lists with `print()` and `summary()` methods; `f$sweeps` and `f$converged` belong to the TMPinvi fit, the GRAS diagnostics are in `f$gras`.
 - **Arguments of version 2.0** have the same names as in Python. `history` is a list of matrices, and `rows`, `cols` and `subtotals` are data frames.
 - **Decimal input.** R's decimal parser is not always correctly rounded, so a decimal constant may differ from its Python value in the last bit; the ports return the same tables up to rounding.
+
+## What's New in 2.3.0
+
+Version 2.3.0 adds `igras_dynamic()`. It learns from earlier tables, pools changes across related cells and allows individual links to appear, disappear or change sign. It ranks proposed measurements by the expected reduction in WAPE per unit of cost. It requires complete past tables and exact current margins ([DYNAMIC.md](DYNAMIC.md)). Existing calls to `igras` are unchanged.
+
+## What's New in 2.2.0
+
+Version 2.2.0 adds `igras_bayes()`, which chooses a balanced table by minimizing posterior expected WAPE and allows for structural change and correlated reporting errors, and `igras_reduced()`, which completes and balances a table in blocks without computing a posterior ([BAYES.md](BAYES.md)). Existing calls to `igras` are unchanged.
 
 ## What's New in 2.1.0
 
